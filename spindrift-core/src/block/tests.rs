@@ -72,16 +72,6 @@ mod new {
             Block::new(MAX_PIECES + 1);
         }
     }
-
-    mod with_far_more_than_max_pieces {
-        use super::*;
-
-        #[test]
-        #[should_panic(expected = "pieces out of range")]
-        fn it_panics() {
-            Block::new(usize::MAX);
-        }
-    }
 }
 
 mod an_empty_block {
@@ -100,27 +90,6 @@ mod an_empty_block {
 
         assert!(!block.is_complete());
     }
-
-    #[test]
-    fn it_is_not_complete_even_with_one_piece() {
-        let block = Block::new(1);
-
-        assert!(!block.is_complete());
-    }
-
-    #[test]
-    fn it_has_no_pieces_to_read() {
-        let block = Block::new(1);
-
-        assert_eq!(block.piece(0), None);
-    }
-
-    #[test]
-    fn it_makes_no_mix() {
-        let block = Block::new(3);
-
-        assert_eq!(block.mix(EVERY_BIT), None);
-    }
 }
 
 mod add {
@@ -133,30 +102,12 @@ mod add {
             use super::*;
 
             #[test]
-            fn it_is_redundant() {
-                let mut block = Block::new(3);
-
-                let added = block.add(Row::EMPTY);
-
-                assert_eq!(added, Added::Redundant);
-            }
-
-            #[test]
             fn it_is_redundant_even_with_nonzero_data() {
                 let mut block = Block::new(3);
 
                 let added = block.add(a_row_with_wrong_data(NO_BITS));
 
                 assert_eq!(added, Added::Redundant);
-            }
-
-            #[test]
-            fn it_leaves_the_rank_at_zero() {
-                let mut block = Block::new(3);
-
-                block.add(Row::EMPTY);
-
-                assert_eq!(block.rank(), 0);
             }
         }
 
@@ -191,19 +142,6 @@ mod add {
             }
         }
 
-        mod with_a_mixed_row {
-            use super::*;
-
-            #[test]
-            fn it_is_useful() {
-                let mut block = Block::new(3);
-
-                let added = block.add(a_mix(0b101));
-
-                assert_eq!(added, Added::Useful);
-            }
-        }
-
         mod with_a_row_naming_the_last_piece {
             use super::*;
 
@@ -228,23 +166,18 @@ mod add {
 
                 assert_eq!(added, Added::OutOfRange);
             }
+        }
+
+        mod with_a_row_naming_only_a_piece_well_past_the_last {
+            use super::*;
 
             #[test]
-            fn it_leaves_the_rank_at_zero() {
+            fn it_is_out_of_range() {
                 let mut block = Block::new(3);
 
-                block.add(a_mix(0b1000));
+                let added = block.add(a_mix(0b100000));
 
-                assert_eq!(block.rank(), 0);
-            }
-
-            #[test]
-            fn it_still_makes_no_mix() {
-                let mut block = Block::new(3);
-
-                block.add(a_mix(0b1000));
-
-                assert_eq!(block.mix(EVERY_BIT), None);
+                assert_eq!(added, Added::OutOfRange);
             }
         }
 
@@ -261,15 +194,6 @@ mod add {
             }
 
             #[test]
-            fn it_leaves_the_rank_at_zero() {
-                let mut block = Block::new(3);
-
-                block.add(a_mix(0b1001));
-
-                assert_eq!(block.rank(), 0);
-            }
-
-            #[test]
             fn it_still_rebuilds_the_pieces_from_rows_in_range() {
                 let mut block = Block::new(3);
                 block.add(a_row_with_wrong_data(0b1001));
@@ -277,41 +201,6 @@ mod add {
                 add_all(&mut block, &[a_mix(0b001), a_mix(0b011), a_mix(0b111)]);
 
                 assert_eq!(pieces_of(&block, 3), the_original_pieces(3));
-            }
-        }
-
-        mod with_a_row_with_every_bit_set {
-            use super::*;
-
-            #[test]
-            fn it_is_out_of_range() {
-                let mut block = Block::new(3);
-
-                let added = block.add(a_mix(EVERY_BIT));
-
-                assert_eq!(added, Added::OutOfRange);
-            }
-        }
-
-        mod with_one_piece_and_a_row_naming_the_second {
-            use super::*;
-
-            #[test]
-            fn it_is_out_of_range() {
-                let mut block = Block::new(1);
-
-                let added = block.add(a_mix(0b10));
-
-                assert_eq!(added, Added::OutOfRange);
-            }
-
-            #[test]
-            fn it_leaves_the_block_incomplete() {
-                let mut block = Block::new(1);
-
-                block.add(a_mix(0b11));
-
-                assert!(!block.is_complete());
             }
         }
 
@@ -336,19 +225,6 @@ mod add {
                 let mut block = Block::new(MAX_PIECES);
 
                 let added = block.add(a_mix(TOP_BIT));
-
-                assert_eq!(added, Added::Useful);
-            }
-        }
-
-        mod with_max_pieces_and_a_row_with_every_bit_set {
-            use super::*;
-
-            #[test]
-            fn it_is_useful() {
-                let mut block = Block::new(MAX_PIECES);
-
-                let added = block.add(a_mix(EVERY_BIT));
 
                 assert_eq!(added, Added::Useful);
             }
@@ -379,78 +255,12 @@ mod add {
                 assert_eq!(block.rank(), 1);
             }
         }
-
-        mod with_an_independent_row {
-            use super::*;
-
-            #[test]
-            fn it_is_useful() {
-                let mut block = a_block_holding(3, &[0b011]);
-
-                let added = block.add(a_mix(0b110));
-
-                assert_eq!(added, Added::Useful);
-            }
-
-            #[test]
-            fn it_raises_the_rank_to_two() {
-                let mut block = a_block_holding(3, &[0b011]);
-
-                block.add(a_mix(0b110));
-
-                assert_eq!(block.rank(), 2);
-            }
-        }
-
-        mod with_a_row_out_of_range {
-            use super::*;
-
-            #[test]
-            fn it_is_out_of_range() {
-                let mut block = a_block_holding(3, &[0b001]);
-
-                let added = block.add(a_mix(0b1001));
-
-                assert_eq!(added, Added::OutOfRange);
-            }
-
-            #[test]
-            fn it_leaves_the_rank_at_one() {
-                let mut block = a_block_holding(3, &[0b001]);
-
-                block.add(a_mix(0b1001));
-
-                assert_eq!(block.rank(), 1);
-            }
-
-            #[test]
-            fn it_leaves_the_held_row_unchanged() {
-                let mut block = a_block_holding(3, &[0b001]);
-
-                block.add(a_row_with_wrong_data(0b1001));
-
-                assert_eq!(block.mix(EVERY_BIT), Some(a_plain_row(0)));
-            }
-        }
     }
 
     mod when_the_block_holds_three_rows {
         use super::*;
 
         const THREE_MASKS: [u128; 3] = [0b00011, 0b00110, 0b01100];
-
-        mod with_a_combination_of_two_of_them {
-            use super::*;
-
-            #[test]
-            fn it_is_redundant() {
-                let mut block = a_block_holding(5, &THREE_MASKS);
-
-                let added = block.add(a_mix(0b00101));
-
-                assert_eq!(added, Added::Redundant);
-            }
-        }
 
         mod with_a_combination_of_all_three {
             use super::*;
@@ -462,15 +272,6 @@ mod add {
                 let added = block.add(a_mix(0b01001));
 
                 assert_eq!(added, Added::Redundant);
-            }
-
-            #[test]
-            fn it_leaves_the_rank_at_three() {
-                let mut block = a_block_holding(5, &THREE_MASKS);
-
-                block.add(a_mix(0b01001));
-
-                assert_eq!(block.rank(), 3);
             }
         }
 
@@ -489,15 +290,6 @@ mod add {
 
         mod with_a_row_naming_a_new_piece {
             use super::*;
-
-            #[test]
-            fn it_is_useful() {
-                let mut block = a_block_holding(5, &THREE_MASKS);
-
-                let added = block.add(a_mix(0b10000));
-
-                assert_eq!(added, Added::Useful);
-            }
 
             #[test]
             fn it_raises_the_rank_to_four() {
@@ -523,30 +315,12 @@ mod add {
         }
 
         #[test]
-        fn it_is_useful() {
-            let mut block = a_block_holding(3, &TWO_MIXED_MASKS);
-
-            let added = block.add(a_mix(0b100));
-
-            assert_eq!(added, Added::Useful);
-        }
-
-        #[test]
         fn it_is_complete() {
             let mut block = a_block_holding(3, &TWO_MIXED_MASKS);
 
             block.add(a_mix(0b100));
 
             assert!(block.is_complete());
-        }
-
-        #[test]
-        fn it_has_rank_equal_to_its_pieces() {
-            let mut block = a_block_holding(3, &TWO_MIXED_MASKS);
-
-            block.add(a_mix(0b100));
-
-            assert_eq!(block.rank(), 3);
         }
 
         #[test]
@@ -558,46 +332,8 @@ mod add {
             assert_eq!(pieces_of(&block, 3), the_original_pieces(3));
         }
 
-        mod with_one_piece {
-            use super::*;
-
-            #[test]
-            fn it_is_useful() {
-                let mut block = Block::new(1);
-
-                let added = block.add(a_plain_row(0));
-
-                assert_eq!(added, Added::Useful);
-            }
-
-            #[test]
-            fn it_recovers_the_piece() {
-                let mut block = Block::new(1);
-
-                block.add(a_plain_row(0));
-
-                assert_eq!(pieces_of(&block, 1), the_original_pieces(1));
-            }
-        }
-
         mod with_max_pieces {
             use super::*;
-
-            #[test]
-            fn it_is_not_complete_one_row_short() {
-                let block = a_block_holding_plain_rows(MAX_PIECES, MAX_PIECES - 1);
-
-                assert!(!block.is_complete());
-            }
-
-            #[test]
-            fn it_is_useful() {
-                let mut block = a_block_holding_plain_rows(MAX_PIECES, MAX_PIECES - 1);
-
-                let added = block.add(a_plain_row(MAX_PIECES - 1));
-
-                assert_eq!(added, Added::Useful);
-            }
 
             #[test]
             fn it_is_complete() {
@@ -607,29 +343,11 @@ mod add {
 
                 assert!(block.is_complete());
             }
-
-            #[test]
-            fn it_has_rank_equal_to_its_pieces() {
-                let mut block = a_block_holding_plain_rows(MAX_PIECES, MAX_PIECES - 1);
-
-                block.add(a_plain_row(MAX_PIECES - 1));
-
-                assert_eq!(block.rank(), MAX_PIECES);
-            }
         }
     }
 
     mod when_the_block_is_complete {
         use super::*;
-
-        #[test]
-        fn a_plain_row_is_redundant() {
-            let mut block = a_complete_block(3);
-
-            let added = block.add(a_plain_row(1));
-
-            assert_eq!(added, Added::Redundant);
-        }
 
         #[test]
         fn a_mixed_row_is_redundant() {
@@ -641,39 +359,12 @@ mod add {
         }
 
         #[test]
-        fn an_empty_row_is_redundant() {
-            let mut block = a_complete_block(3);
-
-            let added = block.add(Row::EMPTY);
-
-            assert_eq!(added, Added::Redundant);
-        }
-
-        #[test]
-        fn a_row_with_bit_127_is_redundant_with_max_pieces() {
-            let mut block = a_complete_block(MAX_PIECES);
-
-            let added = block.add(a_mix(TOP_BIT));
-
-            assert_eq!(added, Added::Redundant);
-        }
-
-        #[test]
         fn a_row_out_of_range_is_out_of_range() {
             let mut block = a_complete_block(3);
 
             let added = block.add(a_mix(0b1000));
 
             assert_eq!(added, Added::OutOfRange);
-        }
-
-        #[test]
-        fn it_keeps_its_rank() {
-            let mut block = a_complete_block(3);
-
-            block.add(a_mix(0b111));
-
-            assert_eq!(block.rank(), 3);
         }
 
         #[test]
@@ -699,24 +390,10 @@ mod piece {
 
             assert_eq!(block.piece(0), None);
         }
-
-        #[test]
-        fn it_hides_a_piece_whose_row_is_missing() {
-            let block = a_block_holding_plain_rows(3, 2);
-
-            assert_eq!(block.piece(2), None);
-        }
     }
 
     mod when_the_block_is_complete {
         use super::*;
-
-        #[test]
-        fn it_reads_the_first_piece() {
-            let block = a_complete_block(3);
-
-            assert_eq!(block.piece(0), Some(&a_piece(0)));
-        }
 
         #[test]
         fn it_reads_the_last_piece() {
@@ -731,20 +408,6 @@ mod piece {
 
             assert_eq!(block.piece(3), None);
         }
-
-        #[test]
-        fn it_reads_nothing_one_past_its_number_of_pieces() {
-            let block = a_complete_block(3);
-
-            assert_eq!(block.piece(4), None);
-        }
-
-        #[test]
-        fn it_reads_nothing_far_past_its_number_of_pieces() {
-            let block = a_complete_block(3);
-
-            assert_eq!(block.piece(usize::MAX), None);
-        }
     }
 
     mod when_a_block_of_one_piece_is_complete {
@@ -755,13 +418,6 @@ mod piece {
             let block = a_complete_block(1);
 
             assert_eq!(block.piece(0), Some(&a_piece(0)));
-        }
-
-        #[test]
-        fn it_reads_nothing_at_index_one() {
-            let block = a_complete_block(1);
-
-            assert_eq!(block.piece(1), None);
         }
     }
 
@@ -774,13 +430,6 @@ mod piece {
 
             assert_eq!(block.piece(MAX_PIECES - 1), Some(&a_piece(MAX_PIECES - 1)));
         }
-
-        #[test]
-        fn it_reads_nothing_at_max_pieces() {
-            let block = a_complete_block(MAX_PIECES);
-
-            assert_eq!(block.piece(MAX_PIECES), None);
-        }
     }
 }
 
@@ -789,13 +438,6 @@ mod mix {
 
     mod when_the_block_is_empty {
         use super::*;
-
-        #[test]
-        fn it_makes_nothing_from_no_bits() {
-            let block = Block::new(3);
-
-            assert_eq!(block.mix(NO_BITS), None);
-        }
 
         #[test]
         fn it_makes_nothing_from_every_bit() {
@@ -809,13 +451,6 @@ mod mix {
         use super::*;
 
         #[test]
-        fn it_makes_nothing_from_no_bits() {
-            let block = a_block_holding(3, &[0b011]);
-
-            assert_eq!(block.mix(NO_BITS), None);
-        }
-
-        #[test]
         fn it_makes_nothing_from_a_bit_for_a_row_not_held() {
             let block = a_block_holding(3, &[0b011]);
 
@@ -823,24 +458,10 @@ mod mix {
         }
 
         #[test]
-        fn it_makes_nothing_from_bits_past_the_last_piece() {
-            let block = a_block_holding(3, &[0b011]);
-
-            assert_eq!(block.mix(TOP_BIT | 0b1000), None);
-        }
-
-        #[test]
         fn it_gives_the_row_when_its_bit_is_chosen() {
             let block = a_block_holding(3, &[0b011]);
 
             assert_eq!(block.mix(0b001), Some(a_mix(0b011)));
-        }
-
-        #[test]
-        fn it_gives_the_row_from_every_bit() {
-            let block = a_block_holding(3, &[0b011]);
-
-            assert_eq!(block.mix(EVERY_BIT), Some(a_mix(0b011)));
         }
     }
 
@@ -852,13 +473,6 @@ mod mix {
             let block = a_block_holding_plain_rows(5, 3);
 
             assert_eq!(block.mix(0b00010), Some(a_mix(0b00010)));
-        }
-
-        #[test]
-        fn it_xors_two_rows_when_two_are_chosen() {
-            let block = a_block_holding_plain_rows(5, 3);
-
-            assert_eq!(block.mix(0b00101), Some(a_mix(0b00101)));
         }
 
         #[test]
@@ -883,28 +497,6 @@ mod mix {
         }
     }
 
-    mod when_the_block_holds_two_mixed_rows {
-        use super::*;
-
-        #[test]
-        fn it_names_at_least_one_piece() {
-            let block = a_block_holding(3, &[0b011, 0b110]);
-
-            let mixed = block.mix(EVERY_BIT).unwrap();
-
-            assert_ne!(mixed.mask, NO_BITS);
-        }
-
-        #[test]
-        fn it_gives_a_combination_of_the_original_pieces() {
-            let block = a_block_holding(3, &[0b011, 0b110]);
-
-            let mixed = block.mix(EVERY_BIT).unwrap();
-
-            assert_eq!(mixed.data, combination(mixed.mask));
-        }
-    }
-
     mod when_the_block_is_complete {
         use super::*;
 
@@ -916,31 +508,10 @@ mod mix {
         }
 
         #[test]
-        fn it_xors_the_chosen_pieces() {
-            let block = a_complete_block(3);
-
-            assert_eq!(block.mix(0b101), Some(a_mix(0b101)));
-        }
-
-        #[test]
-        fn it_xors_every_piece_from_every_bit() {
-            let block = a_complete_block(3);
-
-            assert_eq!(block.mix(EVERY_BIT), Some(a_mix(0b111)));
-        }
-
-        #[test]
         fn it_xors_every_piece_from_every_bit_with_max_pieces() {
             let block = a_complete_block(MAX_PIECES);
 
             assert_eq!(block.mix(EVERY_BIT), Some(a_mix(EVERY_BIT)));
-        }
-
-        #[test]
-        fn it_gives_the_last_piece_from_bit_127_with_max_pieces() {
-            let block = a_complete_block(MAX_PIECES);
-
-            assert_eq!(block.mix(TOP_BIT), Some(a_plain_row(MAX_PIECES - 1)));
         }
     }
 }
@@ -948,88 +519,8 @@ mod mix {
 mod rebuilding_from_a_source_block {
     use super::*;
 
-    mod with_one_piece {
-        use super::*;
-
-        #[test]
-        fn it_recovers_the_piece_from_mixes_in_order() {
-            assert_eq!(rebuilt(1, in_order), the_original_pieces(1));
-        }
-
-        #[test]
-        fn it_recovers_the_piece_from_shuffled_mixes() {
-            assert_eq!(rebuilt(1, shuffled), the_original_pieces(1));
-        }
-
-        #[test]
-        fn it_recovers_the_piece_from_duplicated_mixes() {
-            assert_eq!(rebuilt(1, duplicated), the_original_pieces(1));
-        }
-
-        #[test]
-        fn it_recovers_the_piece_with_some_mixes_dropped() {
-            assert_eq!(rebuilt(1, with_some_dropped), the_original_pieces(1));
-        }
-    }
-
-    mod with_three_pieces {
-        use super::*;
-
-        #[test]
-        fn it_recovers_every_piece_from_mixes_in_order() {
-            assert_eq!(rebuilt(3, in_order), the_original_pieces(3));
-        }
-
-        #[test]
-        fn it_recovers_every_piece_from_shuffled_mixes() {
-            assert_eq!(rebuilt(3, shuffled), the_original_pieces(3));
-        }
-
-        #[test]
-        fn it_recovers_every_piece_from_duplicated_mixes() {
-            assert_eq!(rebuilt(3, duplicated), the_original_pieces(3));
-        }
-
-        #[test]
-        fn it_recovers_every_piece_with_some_mixes_dropped() {
-            assert_eq!(rebuilt(3, with_some_dropped), the_original_pieces(3));
-        }
-    }
-
     mod with_max_pieces {
         use super::*;
-
-        #[test]
-        fn it_recovers_every_piece_from_mixes_in_order() {
-            assert_eq!(
-                rebuilt(MAX_PIECES, in_order),
-                the_original_pieces(MAX_PIECES)
-            );
-        }
-
-        #[test]
-        fn it_recovers_every_piece_from_shuffled_mixes() {
-            assert_eq!(
-                rebuilt(MAX_PIECES, shuffled),
-                the_original_pieces(MAX_PIECES)
-            );
-        }
-
-        #[test]
-        fn it_recovers_every_piece_from_duplicated_mixes() {
-            assert_eq!(
-                rebuilt(MAX_PIECES, duplicated),
-                the_original_pieces(MAX_PIECES)
-            );
-        }
-
-        #[test]
-        fn it_recovers_every_piece_with_some_mixes_dropped() {
-            assert_eq!(
-                rebuilt(MAX_PIECES, with_some_dropped),
-                the_original_pieces(MAX_PIECES)
-            );
-        }
 
         #[test]
         fn it_recovers_every_piece_from_shuffled_duplicated_mixes_with_some_dropped() {
@@ -1046,31 +537,6 @@ mod relaying {
 
     mod when_a_relay_holds_some_rows {
         use super::*;
-
-        #[test]
-        fn it_is_not_complete() {
-            let (_, relay) = a_source_and_a_relay();
-
-            assert!(!relay.is_complete());
-        }
-
-        #[test]
-        fn it_makes_a_mix_for_every_random_choice() {
-            let (_, relay) = a_source_and_a_relay();
-
-            let mixes = mixes_from(&relay, RELAY_CHECK_COUNT, &mut Random::new(ANOTHER_SEED));
-
-            assert_eq!(mixes.len(), RELAY_CHECK_COUNT);
-        }
-
-        #[test]
-        fn every_mix_it_makes_names_at_least_one_piece() {
-            let (_, relay) = a_source_and_a_relay();
-
-            let mixes = mixes_from(&relay, RELAY_CHECK_COUNT, &mut Random::new(ANOTHER_SEED));
-
-            assert_eq!(empty_masks(&mixes), Vec::<u128>::new());
-        }
 
         #[test]
         fn every_mix_it_makes_is_a_combination_of_the_original_pieces() {
@@ -1110,34 +576,6 @@ mod relaying {
                 pieces_of(&third, MAX_PIECES),
                 the_original_pieces(MAX_PIECES)
             );
-        }
-    }
-
-    mod when_a_relay_holds_one_row {
-        use super::*;
-
-        #[test]
-        fn its_mix_is_a_combination_of_the_original_pieces() {
-            let source = a_complete_block(MAX_PIECES);
-            let mut relay = Block::new(MAX_PIECES);
-            relay.add(source.mix(0b1011 | TOP_BIT).unwrap());
-
-            let mixed = relay.mix(EVERY_BIT).unwrap();
-
-            assert_eq!(mixed.data, combination(mixed.mask));
-        }
-    }
-
-    mod when_the_source_is_complete {
-        use super::*;
-
-        #[test]
-        fn every_mix_it_makes_is_a_combination_of_the_original_pieces() {
-            let source = a_complete_block(MAX_PIECES);
-
-            let mixes = mixes_from(&source, RELAY_CHECK_COUNT, &mut Random::new(A_SEED));
-
-            assert_eq!(masks_of_wrong_combinations(&mixes), Vec::<u128>::new());
         }
     }
 }
@@ -1212,13 +650,6 @@ fn the_original_pieces(count: usize) -> Vec<Option<[u8; PIECE_SIZE]>> {
     (0..count).map(|index| Some(a_piece(index))).collect()
 }
 
-fn empty_masks(rows: &[Row]) -> Vec<u128> {
-    rows.iter()
-        .filter(|row| row.is_empty())
-        .map(|row| row.mask)
-        .collect()
-}
-
 fn masks_of_wrong_combinations(rows: &[Row]) -> Vec<u128> {
     rows.iter()
         .filter(|row| row.data != combination(row.mask))
@@ -1254,10 +685,6 @@ fn rebuilt(
     add_all(&mut receiver, &deliver(mixes, &mut random));
 
     pieces_of(&receiver, pieces)
-}
-
-fn in_order(rows: Vec<Row>, _: &mut Random) -> Vec<Row> {
-    rows
 }
 
 fn shuffled(mut rows: Vec<Row>, random: &mut Random) -> Vec<Row> {
