@@ -1,3 +1,5 @@
+use spindrift_core::block::Added;
+use spindrift_core::layout::MAX_FILE_LENGTH;
 use spindrift_core::packet::{PACKET_SIZE, Packet, Rejected};
 use spindrift_core::row::PIECE_SIZE;
 use spindrift_core::transfer::{Key, Transfer};
@@ -20,6 +22,11 @@ const A_ROLL_AT_THE_LOSS: u8 = 30;
 const THE_LOWEST_ROLL: u8 = 0;
 const A_ROLL: u8 = 50;
 
+const A_RANDOM_NUMBER: u128 = u128::MAX;
+
+const AN_EMPTY_FILE: &[u8] = &[];
+const ONE_BYTE_OVER_THE_LIMIT: usize = MAX_FILE_LENGTH + 1;
+
 const AN_EMPTY_DATAGRAM: &[u8] = &[];
 const A_BYTE_INSIDE_THE_PIECE: usize = 100;
 const ANOTHER_HASH: [u8; 32] = [0xA5; 32];
@@ -35,6 +42,156 @@ mod with_loss {
             let node = Node::with_loss(NO_LOSS);
 
             assert_eq!(node.progress(), None);
+        }
+    }
+}
+
+mod seeding {
+    use super::*;
+
+    mod with_an_empty_file {
+        use super::*;
+
+        #[test]
+        fn it_is_none() {
+            let node = Node::seeding(AN_EMPTY_FILE, NO_LOSS);
+
+            assert!(node.is_none());
+        }
+    }
+
+    mod with_a_file_one_byte_over_the_limit {
+        use super::*;
+
+        #[test]
+        fn it_is_none() {
+            let node = Node::seeding(&a_file(ONE_BYTE_OVER_THE_LIMIT), NO_LOSS);
+
+            assert!(node.is_none());
+        }
+    }
+
+    mod with_a_file_at_the_limit {
+        use super::*;
+
+        #[test]
+        fn it_is_some() {
+            let node = Node::seeding(&a_file(MAX_FILE_LENGTH), NO_LOSS);
+
+            assert!(node.is_some());
+        }
+    }
+
+    mod with_a_valid_file {
+        use super::*;
+
+        #[test]
+        fn it_has_complete_progress() {
+            let node = Node::seeding(&a_file(THREE_PIECES_LONG), NO_LOSS).unwrap();
+
+            assert_eq!(node.progress(), Some((3, 3)));
+        }
+
+        #[test]
+        fn it_finds_a_packet_for_its_file_redundant() {
+            let file = a_file(THREE_PIECES_LONG);
+            let mut node = Node::seeding(&file, NO_LOSS).unwrap();
+
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+
+            assert_eq!(heard, Heard::Redundant);
+        }
+
+        #[test]
+        fn it_finds_a_packet_for_another_file_elsewhere() {
+            let mut node = Node::seeding(&a_file(THREE_PIECES_LONG), NO_LOSS).unwrap();
+
+            let heard = node.hear(&a_datagram_of(&another_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
+
+            assert_eq!(heard, Heard::Elsewhere);
+        }
+
+        /// Catches a seed that ignores its loss.
+        #[test]
+        fn it_drops_a_datagram_with_a_roll_just_below_the_loss() {
+            let file = a_file(THREE_PIECES_LONG);
+            let mut node = Node::seeding(&file, A_LOSS).unwrap();
+
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL_JUST_BELOW_THE_LOSS);
+
+            assert_eq!(heard, Heard::Dropped);
+        }
+    }
+}
+
+mod next_packet {
+    use super::*;
+
+    mod before_hearing_anything {
+        use super::*;
+
+        #[test]
+        fn it_sends_nothing() {
+            let mut node = Node::with_loss(NO_LOSS);
+
+            let packet = node.next_packet(&mut || A_RANDOM_NUMBER);
+
+            assert_eq!(packet, None);
+        }
+    }
+
+    mod after_one_useful_packet {
+        use super::*;
+
+        #[test]
+        fn it_sends_a_packet_a_fresh_receiver_finds_useful() {
+            let file = a_file(THREE_PIECES_LONG);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
+
+            let packet = node.next_packet(&mut || A_RANDOM_NUMBER);
+
+            assert_eq!(what_a_fresh_receiver_makes_of(&file, packet), Some(Added::Useful));
+        }
+    }
+
+    mod when_seeding {
+        use super::*;
+
+        #[test]
+        fn it_sends_a_packet_a_fresh_receiver_finds_useful() {
+            let file = a_file(THREE_PIECES_LONG);
+            let mut node = Node::seeding(&file, NO_LOSS).unwrap();
+
+            let packet = node.next_packet(&mut || A_RANDOM_NUMBER);
+
+            assert_eq!(what_a_fresh_receiver_makes_of(&file, packet), Some(Added::Useful));
+        }
+    }
+
+    mod after_rebuilding {
+        use super::*;
+
+        #[test]
+        fn it_sends_a_packet_a_fresh_receiver_finds_useful() {
+            let file = a_file(ONE_PIECE_LONG);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
+
+            let packet = node.next_packet(&mut || A_RANDOM_NUMBER);
+
+            assert_eq!(what_a_fresh_receiver_makes_of(&file, packet), Some(Added::Useful));
+        }
+    }
+
+    mod after_a_corrupt_transfer {
+        use super::*;
+
+        #[test]
+        fn it_sends_nothing() {
+            let mut node = a_node_that_heard(&[a_forged_datagram_of(&a_file(ONE_PIECE_LONG))]);
+
+            let packet = node.next_packet(&mut || A_RANDOM_NUMBER);
+
+            assert_eq!(packet, None);
         }
     }
 }
@@ -370,4 +527,9 @@ fn a_node_that_heard(datagrams: &[Datagram]) -> Node {
         node.hear(datagram, A_ROLL);
     }
     node
+}
+
+fn what_a_fresh_receiver_makes_of(file: &[u8], packet: Option<Packet>) -> Option<Added> {
+    let mut receiver = Transfer::receiving(key_of(file)).unwrap();
+    packet.map(|packet| receiver.receive(&packet))
 }

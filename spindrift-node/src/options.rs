@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-/// Sends a file as an endless stream of coded packets, or rebuilds one from
-/// whatever packets arrive.
+/// A Spindrift node. Every node sends mixes of whatever it holds, finished
+/// or not, so any node can help the others finish.
 #[derive(Parser)]
 #[command(name = "spindrift-node")]
 pub struct Options {
@@ -13,27 +13,19 @@ pub struct Options {
 
     #[command(flatten)]
     pub network: Network,
+
+    #[command(flatten)]
+    pub link: Simulation,
 }
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Streams a file forever.
-    Send {
-        file: PathBuf,
+    /// Starts holding a whole file and streams it forever.
+    Seed { file: PathBuf },
 
-        /// Packets sent per second.
-        #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..))]
-        rate: u32,
-    },
-
-    /// Rebuilds a file from the stream, writes it into a folder, and exits.
-    Receive {
-        folder: PathBuf,
-
-        /// Percent of received packets to throw away, to simulate a lossy link.
-        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..100))]
-        loss: u8,
-    },
+    /// Starts empty, follows the first file it hears, writes it into a folder
+    /// once it's rebuilt, and keeps sending.
+    Join { folder: PathBuf },
 }
 
 #[derive(Args)]
@@ -48,4 +40,15 @@ pub struct Network {
     /// Network interface to join the group on.
     #[arg(long, global = true, default_value = "eth0")]
     pub interface: String,
+}
+
+#[derive(Args)]
+pub struct Simulation {
+    /// Packets sent per second.
+    #[arg(long, global = true, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..))]
+    pub rate: u32,
+
+    /// Percent of received packets to throw away, to simulate a lossy link.
+    #[arg(long, global = true, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..100))]
+    pub loss: u8,
 }

@@ -24,6 +24,11 @@ impl Node {
         Node { loss_percent, transfer: None }
     }
 
+    pub fn seeding(file: &[u8], loss_percent: u8) -> Option<Node> {
+        let transfer = Transfer::sending(file)?;
+        Some(Node { loss_percent, transfer: Some(transfer) })
+    }
+
     pub fn progress(&self) -> Option<(usize, usize)> {
         self.transfer.as_ref().map(|transfer| (transfer.rank(), transfer.pieces()))
     }
@@ -36,6 +41,10 @@ impl Node {
             Ok(packet) => self.receive(&packet),
             Err(reason) => Heard::Rejected(reason),
         }
+    }
+
+    pub fn next_packet(&mut self, random: &mut impl FnMut() -> u128) -> Option<Packet> {
+        self.transfer.as_mut()?.next_packet(random)
     }
 
     fn receive(&mut self, packet: &Packet) -> Heard {

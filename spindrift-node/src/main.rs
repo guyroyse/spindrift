@@ -2,51 +2,53 @@ mod link;
 mod node;
 mod options;
 mod random;
-mod receive;
-mod send;
+mod run;
 mod timing;
 
 use std::fs;
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
-use spindrift_core::transfer::Transfer;
 
 use crate::link::Multicast;
+use crate::node::Node;
 use crate::options::{Command, Options};
+use crate::run::Settings;
 
 fn main() -> ExitCode {
     let options = Options::parse();
     let network = &options.network;
-    let link = match Multicast::join(network) {
+    let loss = options.link.loss;
+    let (node, folder) = match &options.command {
+        Command::Seed { file } => match seed_of(file, loss) {
+            Ok(node) => (node, None),
+            Err(message) => return failed(&message),
+        },
+        Command::Join { folder } => (Node::with_loss(loss), Some(folder.clone())),
+    };
+    let Some(me) = link::ready_link_local_address(&network.interface) else {
+        return failed(&format!("{} has no link-local IPv6 address", network.interface));
+    };
+    let link = match Multicast::join(network, me) {
         Ok(link) => link,
         Err(error) => return failed(&format!("can't join {} on {}: {error}", network.group, network.interface)),
     };
-    match options.command {
-        Command::Send { file, rate } => {
-            let Ok(bytes) = fs::read(&file) else {
-                return failed(&format!("can't read {}", file.display()));
-            };
-            let Some(transfer) = Transfer::sending(&bytes) else {
-                return failed(&format!("{} is {} bytes; files must be 1 byte to 1 MiB", file.display(), bytes.len()));
-            };
-            println!("streaming {} ({} bytes) to [{}]:{} at {rate} packets a second", file.display(), bytes.len(), network.group, network.port);
-            match send::stream_forever(transfer, &link, rate) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => failed(&format!("sending failed: {error}")),
-            }
-        }
-        Command::Receive { folder, loss } => {
-            println!("listening on [{}]:{}, dropping {loss}% of packets", network.group, network.port);
-            match receive::rebuild_into(&folder, &link, loss) {
-                Ok(path) => {
-                    println!("rebuilt {}", path.display());
-                    ExitCode::SUCCESS
-                }
-                Err(error) => failed(&format!("receiving failed: {error}")),
-            }
-        }
+    println!(
+        "node {me} on [{}]:{}, sending {} packets a second, dropping {loss}% of what it hears",
+        network.group, network.port, options.link.rate
+    );
+    let settings = Settings { rate: options.link.rate, folder };
+    match run::run(node, &link, &settings) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => failed(&format!("the network failed: {error}")),
     }
+}
+
+fn seed_of(file: &Path, loss: u8) -> Result<Node, String> {
+    let bytes = fs::read(file).map_err(|error| format!("can't read {}: {error}", file.display()))?;
+    let node = Node::seeding(&bytes, loss);
+    node.ok_or_else(|| format!("{} is {} bytes; files must be 1 byte to 1 MiB", file.display(), bytes.len()))
 }
 
 fn failed(message: &str) -> ExitCode {

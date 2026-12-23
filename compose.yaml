@@ -1,30 +1,37 @@
-# Milestone 2: one container streams a file forever; another joins whenever it
-# starts and rebuilds the file.
+# Milestone 3: every node sends mixes of whatever it holds, finished or not.
 #
-#   docker compose up --build -d sender
-#   docker compose run --rm receiver                       # 30% loss
-#   docker compose run --rm receiver receive /out --loss 60
-#   docker compose logs -f sender
+#   docker compose up --build -d seed alice    # alice joins the seed
+#   docker compose up -d bob                   # bob joins late and hears both
+#   docker compose stop seed                   # do alice and bob finish anyway?
+#   docker compose logs -f alice bob
 #   docker compose down
+#
+# Rebuilt files land in demo/out/<node>/, named by their SHA-256.
 name: spindrift
 
+x-node: &node
+  build: .
+  user: "1000:1000"
+  networks: [spray]
+
 services:
-  sender:
-    build: .
-    command: ["send", "/demo/file", "--rate", "200"]
+  seed:
+    <<: *node
+    command: ["seed", "/demo/file", "--rate", "100"]
     volumes:
       - ./demo:/demo:ro
-    networks: [spray]
 
-  receiver:
-    build: .
-    command: ["receive", "/out", "--loss", "30"]
-    user: "1000:1000"
+  alice:
+    <<: *node
+    command: ["join", "/out", "--rate", "100", "--loss", "30"]
     volumes:
-      - ./demo/out:/out
-    networks: [spray]
-    # Not started by `up`: run it whenever you like with `compose run`.
-    profiles: [receiver]
+      - ./demo/out/alice:/out
+
+  bob:
+    <<: *node
+    command: ["join", "/out", "--rate", "100", "--loss", "30"]
+    volumes:
+      - ./demo/out/bob:/out
 
 networks:
   spray:

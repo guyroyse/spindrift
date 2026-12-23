@@ -1,8 +1,8 @@
-use std::thread;
 use std::time::{Duration, Instant};
 
-/// Spaces sends evenly at a fixed rate. Each wait aims at the next slot on a
-/// fixed schedule, so time spent sending doesn't make the rate drift.
+/// Spaces sends evenly at a fixed rate. Each slot is on a fixed schedule, so
+/// time spent receiving doesn't make the rate drift. A node that falls behind
+/// starts the schedule again from now, rather than sending a burst.
 pub struct Pace {
     interval: Duration,
     next: Instant,
@@ -13,9 +13,13 @@ impl Pace {
         Pace { interval: Duration::from_secs(1) / rate, next: Instant::now() }
     }
 
-    pub fn wait(&mut self) {
-        self.next += self.interval;
-        thread::sleep(self.next.saturating_duration_since(Instant::now()));
+    /// How long until the next send is due: zero once it is.
+    pub fn remaining(&self) -> Duration {
+        self.next.saturating_duration_since(Instant::now())
+    }
+
+    pub fn advance(&mut self) {
+        self.next = (self.next + self.interval).max(Instant::now());
     }
 }
 
