@@ -2,3 +2,5 @@
 //! It never touches a network, clock, file, or random number generator.
 
 #![no_std]
+
+pub mod row;
