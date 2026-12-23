@@ -14,14 +14,14 @@ pub enum Heard {
 }
 
 /// Follows the transfer of the first file it hears, ignoring every other.
-pub struct Receiver {
+pub struct Node {
     loss_percent: u8,
     transfer: Option<Transfer>,
 }
 
-impl Receiver {
-    pub fn with_loss(loss_percent: u8) -> Receiver {
-        Receiver { loss_percent, transfer: None }
+impl Node {
+    pub fn with_loss(loss_percent: u8) -> Node {
+        Node { loss_percent, transfer: None }
     }
 
     pub fn progress(&self) -> Option<(usize, usize)> {

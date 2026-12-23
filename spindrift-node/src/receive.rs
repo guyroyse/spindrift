@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::link::Link;
 use crate::random::Random;
-use crate::receiver::{Heard, Receiver};
+use crate::node::{Heard, Node};
 use crate::timing::Every;
 
 #[derive(Default)]
@@ -19,23 +19,23 @@ struct Tally {
 /// Listens until a file is rebuilt, writes it into `folder` named by its
 /// SHA-256, and returns its path.
 pub fn rebuild_into(folder: &Path, link: &impl Link, loss_percent: u8) -> io::Result<PathBuf> {
-    let mut receiver = Receiver::with_loss(loss_percent);
+    let mut node = Node::with_loss(loss_percent);
     let mut random = Random::from_the_os();
     let mut tally = Tally::default();
     let mut report = Every::seconds(1);
     let mut buffer = [0; 512];
     loop {
         let length = link.receive(&mut buffer)?;
-        match receiver.hear(&buffer[..length], random.percent()) {
+        match node.hear(&buffer[..length], random.percent()) {
             Heard::Rebuilt { key, file } => {
                 tally.useful += 1;
-                log(&receiver, &tally);
+                log(&node, &tally);
                 return written(folder, &hex(&key.hash), &file);
             }
             heard => tally.count(heard),
         }
         if report.due() {
-            log(&receiver, &tally);
+            log(&node, &tally);
         }
     }
 }
@@ -57,8 +57,8 @@ impl Tally {
     }
 }
 
-fn log(receiver: &Receiver, tally: &Tally) {
-    let progress = match receiver.progress() {
+fn log(node: &Node, tally: &Tally) {
+    let progress = match node.progress() {
         Some((rank, pieces)) => format!("{rank}/{pieces} pieces"),
         None => "waiting for a first packet".to_string(),
     };

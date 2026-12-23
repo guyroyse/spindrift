@@ -32,9 +32,9 @@ mod with_loss {
 
         #[test]
         fn it_has_no_progress() {
-            let receiver = Receiver::with_loss(NO_LOSS);
+            let node = Node::with_loss(NO_LOSS);
 
-            assert_eq!(receiver.progress(), None);
+            assert_eq!(node.progress(), None);
         }
     }
 }
@@ -47,29 +47,29 @@ mod hear {
 
         #[test]
         fn it_drops_the_datagram() {
-            let mut receiver = Receiver::with_loss(A_LOSS);
+            let mut node = Node::with_loss(A_LOSS);
 
-            let heard = receiver.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL_JUST_BELOW_THE_LOSS);
+            let heard = node.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL_JUST_BELOW_THE_LOSS);
 
             assert_eq!(heard, Heard::Dropped);
         }
 
         #[test]
         fn it_drops_the_datagram_without_decoding_it() {
-            let mut receiver = Receiver::with_loss(A_LOSS);
+            let mut node = Node::with_loss(A_LOSS);
 
-            let heard = receiver.hear(AN_EMPTY_DATAGRAM, A_ROLL_JUST_BELOW_THE_LOSS);
+            let heard = node.hear(AN_EMPTY_DATAGRAM, A_ROLL_JUST_BELOW_THE_LOSS);
 
             assert_eq!(heard, Heard::Dropped);
         }
 
         #[test]
         fn it_does_not_follow_the_packets_transfer() {
-            let mut receiver = Receiver::with_loss(A_LOSS);
+            let mut node = Node::with_loss(A_LOSS);
 
-            receiver.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL_JUST_BELOW_THE_LOSS);
+            node.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL_JUST_BELOW_THE_LOSS);
 
-            assert_eq!(receiver.progress(), None);
+            assert_eq!(node.progress(), None);
         }
     }
 
@@ -78,9 +78,9 @@ mod hear {
 
         #[test]
         fn it_keeps_the_datagram() {
-            let mut receiver = Receiver::with_loss(A_LOSS);
+            let mut node = Node::with_loss(A_LOSS);
 
-            let heard = receiver.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL_AT_THE_LOSS);
+            let heard = node.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL_AT_THE_LOSS);
 
             assert_eq!(heard, Heard::Useful);
         }
@@ -91,9 +91,9 @@ mod hear {
 
         #[test]
         fn it_keeps_the_datagram_at_the_lowest_roll() {
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
 
-            let heard = receiver.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), THE_LOWEST_ROLL);
+            let heard = node.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), THE_LOWEST_ROLL);
 
             assert_eq!(heard, Heard::Useful);
         }
@@ -104,9 +104,9 @@ mod hear {
 
         #[test]
         fn it_rejects_it_as_the_wrong_size() {
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
 
-            let heard = receiver.hear(AN_EMPTY_DATAGRAM, A_ROLL);
+            let heard = node.hear(AN_EMPTY_DATAGRAM, A_ROLL);
 
             assert_eq!(heard, Heard::Rejected(Rejected::WrongSize));
         }
@@ -118,11 +118,11 @@ mod hear {
 
         #[test]
         fn it_rejects_it_for_its_checksum() {
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
             let mut datagram = a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO);
             datagram[A_BYTE_INSIDE_THE_PIECE] ^= 1;
 
-            let heard = receiver.hear(&datagram, A_ROLL);
+            let heard = node.hear(&datagram, A_ROLL);
 
             assert_eq!(heard, Heard::Rejected(Rejected::BadChecksum));
         }
@@ -133,20 +133,20 @@ mod hear {
 
         #[test]
         fn it_is_useful() {
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
 
-            let heard = receiver.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Useful);
         }
 
         #[test]
         fn it_follows_the_packets_transfer() {
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
 
-            receiver.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
+            node.hear(&a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
 
-            assert_eq!(receiver.progress(), Some((1, 3)));
+            assert_eq!(node.progress(), Some((1, 3)));
         }
     }
 
@@ -155,9 +155,9 @@ mod hear {
 
         #[test]
         fn it_is_elsewhere() {
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO)]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO)]);
 
-            let heard = receiver.hear(&a_packet_for_another_hash().encode(), A_ROLL);
+            let heard = node.hear(&a_packet_for_another_hash().encode(), A_ROLL);
 
             assert_eq!(heard, Heard::Elsewhere);
         }
@@ -165,9 +165,9 @@ mod hear {
         #[test]
         fn it_keeps_following_the_first_transfer() {
             let file = a_file(THREE_PIECES_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&file, PIECE_ZERO), a_packet_for_another_hash().encode()]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO), a_packet_for_another_hash().encode()]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Redundant);
         }
@@ -178,9 +178,9 @@ mod hear {
 
         #[test]
         fn it_is_elsewhere() {
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO)]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&a_file(THREE_PIECES_LONG), PIECE_ZERO)]);
 
-            let heard = receiver.hear(&a_packet_for_another_length().encode(), A_ROLL);
+            let heard = node.hear(&a_packet_for_another_length().encode(), A_ROLL);
 
             assert_eq!(heard, Heard::Elsewhere);
         }
@@ -188,9 +188,9 @@ mod hear {
         #[test]
         fn it_keeps_following_the_first_transfer() {
             let file = a_file(THREE_PIECES_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&file, PIECE_ZERO), a_packet_for_another_length().encode()]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO), a_packet_for_another_length().encode()]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Redundant);
         }
@@ -202,9 +202,9 @@ mod hear {
         #[test]
         fn it_is_useful() {
             let file = a_file(THREE_PIECES_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ONE), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ONE), A_ROLL);
 
             assert_eq!(heard, Heard::Useful);
         }
@@ -216,9 +216,9 @@ mod hear {
         #[test]
         fn it_is_redundant() {
             let file = a_file(THREE_PIECES_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Redundant);
         }
@@ -230,9 +230,9 @@ mod hear {
         #[test]
         fn it_rebuilds_the_file() {
             let file = a_file(THREE_PIECES_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&file, PIECE_ZERO), a_datagram_of(&file, PIECE_ONE)]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO), a_datagram_of(&file, PIECE_ONE)]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_TWO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_TWO), A_ROLL);
 
             assert_eq!(heard, Heard::Rebuilt { key: key_of(&file), file });
         }
@@ -246,9 +246,9 @@ mod hear {
         #[test]
         fn it_rebuilds_the_file() {
             let file = a_file(ONE_PIECE_LONG);
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Rebuilt { key: key_of(&file), file });
         }
@@ -260,9 +260,9 @@ mod hear {
         #[test]
         fn it_finds_later_packets_for_the_file_redundant() {
             let file = a_file(ONE_PIECE_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
+            let mut node = a_node_that_heard(&[a_datagram_of(&file, PIECE_ZERO)]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Redundant);
         }
@@ -271,13 +271,13 @@ mod hear {
         fn it_keeps_its_progress_complete() {
             let file = a_file(THREE_PIECES_LONG);
 
-            let receiver = a_receiver_that_heard(&[
+            let node = a_node_that_heard(&[
                 a_datagram_of(&file, PIECE_ZERO),
                 a_datagram_of(&file, PIECE_ONE),
                 a_datagram_of(&file, PIECE_TWO),
             ]);
 
-            assert_eq!(receiver.progress(), Some((3, 3)));
+            assert_eq!(node.progress(), Some((3, 3)));
         }
     }
 
@@ -286,26 +286,26 @@ mod hear {
 
         #[test]
         fn it_is_corrupt() {
-            let mut receiver = Receiver::with_loss(NO_LOSS);
+            let mut node = Node::with_loss(NO_LOSS);
 
-            let heard = receiver.hear(&a_forged_datagram_of(&a_file(ONE_PIECE_LONG)), A_ROLL);
+            let heard = node.hear(&a_forged_datagram_of(&a_file(ONE_PIECE_LONG)), A_ROLL);
 
             assert_eq!(heard, Heard::Corrupt);
         }
 
         #[test]
         fn it_stops_following_the_transfer() {
-            let receiver = a_receiver_that_heard(&[a_forged_datagram_of(&a_file(ONE_PIECE_LONG))]);
+            let node = a_node_that_heard(&[a_forged_datagram_of(&a_file(ONE_PIECE_LONG))]);
 
-            assert_eq!(receiver.progress(), None);
+            assert_eq!(node.progress(), None);
         }
 
         #[test]
         fn it_starts_afresh_on_the_next_packet_for_the_same_file() {
             let file = a_file(ONE_PIECE_LONG);
-            let mut receiver = a_receiver_that_heard(&[a_forged_datagram_of(&file)]);
+            let mut node = a_node_that_heard(&[a_forged_datagram_of(&file)]);
 
-            let heard = receiver.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&file, PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Rebuilt { key: key_of(&file), file });
         }
@@ -314,9 +314,9 @@ mod hear {
         /// every other file elsewhere.
         #[test]
         fn it_follows_another_file_next() {
-            let mut receiver = a_receiver_that_heard(&[a_forged_datagram_of(&a_file(ONE_PIECE_LONG))]);
+            let mut node = a_node_that_heard(&[a_forged_datagram_of(&a_file(ONE_PIECE_LONG))]);
 
-            let heard = receiver.hear(&a_datagram_of(&another_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
+            let heard = node.hear(&a_datagram_of(&another_file(THREE_PIECES_LONG), PIECE_ZERO), A_ROLL);
 
             assert_eq!(heard, Heard::Useful);
         }
@@ -364,10 +364,10 @@ fn a_packet_for_another_length() -> Packet {
     Packet { hash, ..the_packet_of(&a_file(ONE_PIECE_LONG), PIECE_ZERO) }
 }
 
-fn a_receiver_that_heard(datagrams: &[Datagram]) -> Receiver {
-    let mut receiver = Receiver::with_loss(NO_LOSS);
+fn a_node_that_heard(datagrams: &[Datagram]) -> Node {
+    let mut node = Node::with_loss(NO_LOSS);
     for datagram in datagrams {
-        receiver.hear(datagram, A_ROLL);
+        node.hear(datagram, A_ROLL);
     }
-    receiver
+    node
 }
