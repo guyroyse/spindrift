@@ -50,6 +50,12 @@ A Cargo workspace:
 - One unit's tests: `cargo test -p spindrift-core --lib <module>::`
 - Check: `cargo mutants -f <source file>`, for example `cargo mutants -f spindrift-core/src/row.rs`. The threshold is zero missed mutants: it exits non-zero if any survive or time out. Unviable mutants (ones that don't compile) don't count.
 
+- Rebuild example (no network): `cargo run --release --example rebuild -- <file> --loss 50`
+- Two-container demo (IPv6 link-local multicast on a Docker bridge; the file to send goes in `demo/file`, rebuilt files land in `demo/out/`, and `demo/` is git-ignored):
+  - `docker compose up --build -d sender`
+  - `docker compose run --rm receiver` (30% loss), or `docker compose run --rm receiver receive /out --loss 60`
+  - `docker compose down`
+
 Each unit's tests live in a separate file, `src/<module>/tests.rs`, wired in with `#[cfg(test)] mod tests;`.
 
 ## Packet format, version 1

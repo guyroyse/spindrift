@@ -1,0 +1,35 @@
+# Milestone 2: one container streams a file forever; another joins whenever it
+# starts and rebuilds the file.
+#
+#   docker compose up --build -d sender
+#   docker compose run --rm receiver                       # 30% loss
+#   docker compose run --rm receiver receive /out --loss 60
+#   docker compose logs -f sender
+#   docker compose down
+name: spindrift
+
+services:
+  sender:
+    build: .
+    command: ["send", "/demo/file", "--rate", "200"]
+    volumes:
+      - ./demo:/demo:ro
+    networks: [spray]
+
+  receiver:
+    build: .
+    command: ["receive", "/out", "--loss", "30"]
+    user: "1000:1000"
+    volumes:
+      - ./demo/out:/out
+    networks: [spray]
+    # Not started by `up`: run it whenever you like with `compose run`.
+    profiles: [receiver]
+
+networks:
+  spray:
+    # Containers get IPv6 link-local addresses only when the network enables it.
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fd5d::/64

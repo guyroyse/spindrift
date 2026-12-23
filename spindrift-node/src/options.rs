@@ -1,0 +1,51 @@
+use std::net::Ipv6Addr;
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+
+/// Sends a file as an endless stream of coded packets, or rebuilds one from
+/// whatever packets arrive.
+#[derive(Parser)]
+#[command(name = "spindrift-node")]
+pub struct Options {
+    #[command(subcommand)]
+    pub command: Command,
+
+    #[command(flatten)]
+    pub network: Network,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Streams a file forever.
+    Send {
+        file: PathBuf,
+
+        /// Packets sent per second.
+        #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..))]
+        rate: u32,
+    },
+
+    /// Rebuilds a file from the stream, writes it into a folder, and exits.
+    Receive {
+        folder: PathBuf,
+
+        /// Percent of received packets to throw away, to simulate a lossy link.
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..100))]
+        loss: u8,
+    },
+}
+
+#[derive(Args)]
+pub struct Network {
+    /// IPv6 multicast group. ff02:: groups are link-local: one hop, never routed.
+    #[arg(long, global = true, default_value = "ff02::5d")]
+    pub group: Ipv6Addr,
+
+    #[arg(long, global = true, default_value_t = 4656)]
+    pub port: u16,
+
+    /// Network interface to join the group on.
+    #[arg(long, global = true, default_value = "eth0")]
+    pub interface: String,
+}
