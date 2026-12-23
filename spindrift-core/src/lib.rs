@@ -3,4 +3,5 @@
 
 #![no_std]
 
+pub mod block;
 pub mod row;

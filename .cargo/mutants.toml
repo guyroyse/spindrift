@@ -1,0 +1,8 @@
+# Mutants accepted by Guy, each with the reason no test can catch it.
+exclude_re = [
+    # Block's reduce loop finds the held row by the incoming row's lowest bit.
+    # Replacing lowest_bit with a constant makes that loop never end, so these
+    # mutants hang instead of failing. A hang is a change in behavior, but the
+    # tool can only report it as a timeout.
+    "replace lowest_bit -> usize with [01]$",
+]
