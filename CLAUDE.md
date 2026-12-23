@@ -43,6 +43,15 @@ A Cargo workspace:
 
 **The rule that matters most:** `spindrift-core` never touches a network, clock, file, or random number generator. Callers pass those things in, including the random numbers used for mixing. Keep it `no_std`. The codec itself needs no heap.
 
+## Commands
+
+- Build: `cargo build --workspace`
+- Suite: `cargo test --workspace`
+- One unit's tests: `cargo test -p spindrift-core --lib <module>::`
+- Check: `cargo mutants -f <source file>`, for example `cargo mutants -f spindrift-core/src/row.rs`. The threshold is zero missed mutants: it exits non-zero if any survive or time out. Unviable mutants (ones that don't compile) don't count.
+
+Each unit's tests live in a separate file, `src/<module>/tests.rs`, wired in with `#[cfg(test)] mod tests;`.
+
 ## Packet format, version 1
 
 Big-endian. Exactly 255 bytes, the LoRa maximum.
