@@ -59,27 +59,14 @@ A Cargo workspace:
 
 Each unit's tests live in a separate file, `src/<module>/tests.rs`, wired in with `#[cfg(test)] mod tests;`.
 
-## Packet format, version 1
+## Protocol
 
-Big-endian. Exactly 255 bytes, the LoRa maximum.
+The wire format and node behavior are specified in [docs/protocol.md](docs/protocol.md), written for people building compatible implementations as well as for us. It is the single source of truth: when code and spec disagree, one of them is wrong, so fix it or raise it. Mark each section *settled*, *proposed* or *future*, and keep `spindrift-core/tests/protocol_vectors.rs` in step with its test vectors.
 
-| Field                      | Bytes |
-| -------------------------- | ----- |
-| Version                    | 1     |
-| SHA-256 of the file        | 32    |
-| File length                | 4     |
-| Block number               | 2     |
-| Mask                       | 16    |
-| Mixed piece                | 196   |
-| CRC-32 of everything above | 4     |
+Implementation notes that aren't part of the protocol:
 
-- Every packet describes the whole file, so a receiver can join at any time. The number of blocks and the pieces in each follow from the file length.
-- Limit files to 1 MiB for now.
-- Check the CRC-32 first and drop the packet if it's wrong. A dropped packet is just a lost packet, which costs nothing special. A node that mixes makes a new packet, so it computes a new checksum. Use an existing `no_std` crate such as `crc32fast` with `default-features = false`.
-- Treat all input as hostile. Reject the wrong size, an unknown version, a zero or oversized length, a block number out of range, an empty mask, and mask bits beyond the block's pieces.
-- Key each transfer by hash and length together.
-- After rebuilding, cut the padding off using the file length and check the SHA-256. The CRC stops noise, not people: anyone can put a valid checksum on a false packet. One of those spoils its block, and mixing can spread it to other nodes. For now, discard the whole transfer and start again. A defense against deliberate tampering comes later, with signatures.
-- The 59 bytes of overhead are a lot. Shrinking them is a later problem.
+- Use `crc32fast` and `sha2` with `default-features = false`, so the core stays `no_std`.
+- A false packet with a valid CRC spoils its block. For now, discard the whole transfer and start again; signatures come later.
 
 ## Milestones
 
