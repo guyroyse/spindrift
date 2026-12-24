@@ -11,8 +11,11 @@ The protocol is young, and parts of it are still being worked out. Every section
 - **Settled:** implemented, tested, and not expected to change before version 1 is final.
 - **Proposed:** the current design, not yet implemented. Expect changes.
 - **Future:** a direction, described only so the rest of the design leaves room for it.
+- **Informative:** background and estimates that help an implementer, with no requirements in them.
 
 Until version 1 is final, nothing here is a promise of compatibility.
+
+The data format in this document (223-byte pieces, a 32-byte header and the first byte of section 5.2) is proposed, and replaces the one implemented through milestone 3, which used 196-byte pieces and a 59-byte header. Sections that depend on it say so.
 
 ## Contents
 
@@ -41,11 +44,12 @@ _Settled._
 
 ## 2. Terms
 
-_Settled._
+_Settled, except the piece size, which is proposed._
 
 - **File:** any sequence of 1 to 1,048,576 bytes (1 MiB). The protocol moves files without knowing what they contain.
 - **Key:** a file's SHA-256 hash together with its length in bytes. Two messages are about the same file exactly when their hashes and their lengths are both equal.
-- **Piece:** a 196-byte slice of a file. The last piece is padded with zero bytes to 196.
+- **ID:** the first 8 bytes of a file's SHA-256 hash. Data packets carry the ID and the length instead of the full key, to save space.
+- **Piece:** a 223-byte slice of a file. The last piece is padded with zero bytes to 223.
 - **Block:** a group of at most 128 consecutive pieces. Coding happens within a block, never across blocks.
 - **Mask:** 128 bits saying which pieces of a block were combined.
 - **Row:** a mask together with the XOR of the pieces it names. A data packet carries one row.
@@ -56,27 +60,27 @@ _Settled._
 
 ## 3. Layout: from file to pieces and blocks
 
-_Settled._
+_Settled, except the piece size, which is proposed._
 
 Every node derives the same layout from the file's length alone. That's why every data packet carries the length, and why a receiver can start from any packet.
 
 For a file of `L` bytes:
 
-1. **Pieces:** `P = ceil(L / 196)`.
+1. **Pieces:** `P = ceil(L / 223)`.
 2. **Blocks:** `B = ceil(P / 128)`.
 3. **Pieces per block:** let `q = P div B` and `r = P mod B`. Blocks `0` to `r − 1` have `q + 1` pieces, and blocks `r` to `B − 1` have `q`. The pieces are spread as evenly as possible, with the larger blocks first.
-4. **Which bytes a piece holds:** block `b` starts at file piece `first(b) = b × q + min(b, r)`. Piece `j` of block `b` is file piece `n = first(b) + j`, covering bytes `n × 196` up to `min((n + 1) × 196, L)`. If that's shorter than 196 bytes, which only happens for the last piece of the file, zero bytes pad it to 196.
+4. **Which bytes a piece holds:** block `b` starts at file piece `first(b) = b × q + min(b, r)`. Piece `j` of block `b` is file piece `n = first(b) + j`, covering bytes `n × 223` up to `min((n + 1) × 223, L)`. If that's shorter than 223 bytes, which only happens for the last piece of the file, zero bytes pad it to 223.
 
 **Why spread the pieces evenly:** filling every block to 128 would often leave a tiny last block. Senders take turns between blocks (section 6.1), so that tiny block would get as many turns as the full ones, and most of its share would be wasted.
 
 | File length (bytes) | Pieces | Blocks | Pieces per block                 |
 | ------------------- | ------ | ------ | -------------------------------- |
 | 1                   | 1      | 1      | 1                                |
-| 197                 | 2      | 1      | 2 (the second holds 1 byte)      |
-| 25,088              | 128    | 1      | 128                              |
-| 25,089              | 129    | 2      | 65, 64                           |
-| 250,000             | 1,276  | 10     | 6 blocks of 128, then 4 of 127   |
-| 1,048,576           | 5,350  | 42     | 16 blocks of 128, then 26 of 127 |
+| 224                 | 2      | 1      | 2 (the second holds 1 byte)      |
+| 28,544              | 128    | 1      | 128                              |
+| 28,545              | 129    | 2      | 65, 64                           |
+| 250,000             | 1,122  | 9      | 6 blocks of 125, then 3 of 124   |
+| 1,048,576           | 4,703  | 37     | 4 blocks of 128, then 33 of 127  |
 
 ## 4. Coding
 
@@ -102,7 +106,7 @@ A receiver needs, for each block, as many independent rows as the block has piec
 2. When a row arrives, look at its lowest set bit `i`. If slot `i` is empty, store the row there: it's useful. Otherwise XOR the stored row into it, which clears bit `i`, and repeat. If the mask becomes zero, the row was redundant.
 3. When every slot is filled, work from the highest slot down, XORing higher rows into lower ones, until each slot `i` holds exactly piece `i`.
 
-This needs no more memory than the block itself, about 29 KB for 128 pieces, and a node can mix from its stored rows at any point.
+This needs no more memory than the block itself, about 31 KB for 128 pieces, and a node can mix from its stored rows at any point.
 
 ### 4.4 Verifying
 
@@ -110,11 +114,13 @@ Once every block is complete, the receiver concatenates the pieces in order, cut
 
 ### 4.5 How many packets it takes
 
-A block of `k` pieces needs at least `k` useful rows. With mixes chosen uniformly at random, a receiver needs on average about `k + 1.6` rows per block, however many were lost along the way. Files with several blocks need more, because some blocks finish before others and keep getting turns. In simulations at 50% loss, the extra was about 12–14% for a 250 KB file and 16–19% for a 1 MiB file.
+A block of `k` pieces needs at least `k` useful rows. With mixes chosen uniformly at random, a receiver needs on average about `k + 1.6` rows per block, however many were lost along the way. Files with several blocks need more, because some blocks finish before others and keep getting turns. In simulations with 196-byte pieces at 50% loss, the extra was about 12–14% for a 250 KB file and 16–19% for a 1 MiB file.
 
 ## 5. Messages
 
-Every message is sent whole, one message per datagram or frame, and fits within 255 bytes, the largest LoRa payload. Every message ends with a CRC-32 of all the bytes before it.
+Every message is sent whole, one message per datagram or frame, and fits within 255 bytes. That's the largest payload of a LoRa frame, the smallest link Spindrift is meant for. A message that fits in one frame is never split, so a lost frame never takes part of a message with it. Every message ends with a CRC-32 of all the bytes before it.
+
+Fields don't have to fall on byte boundaries. Where several small fields share bytes, they're packed into one big-endian integer and read with shifts and masks.
 
 ### 5.1 CRC-32
 
@@ -128,54 +134,65 @@ The CRC detects accidental damage only. It's no defense against someone delibera
 
 _Proposed. The current implementation writes `0x01`, a whole-byte version, and has only data packets._
 
-The first byte of every message holds two numbers:
+The top 6 bits of every message's first byte hold two numbers:
 
 | Bits | Meaning                                                                              |
 | ---- | ------------------------------------------------------------------------------------ |
-| 7–4  | Protocol version. This document is version 1. Version 0 is reserved and never valid. |
-| 3–0  | Message type.                                                                        |
+| 7–5  | Protocol version. This document is version 1. Version 0 is reserved and never valid. |
+| 4–2  | Message type.                                                                        |
+| 1–0  | Part of the next field in a data message. Reserved in every other message: senders MUST set them to 0, and receivers MUST ignore them. |
 
 | Type | Message  | First byte in version 1 |
 | ---- | -------- | ----------------------- |
-| 0    | Data     | `0x10`                  |
-| 1    | Announce | `0x11`                  |
-| 2    | Request  | `0x12`                  |
-| 3    | Query    | `0x13`                  |
-| 4–15 | Reserved |                         |
+| 0    | Data     | `0x20` to `0x23`        |
+| 1    | Announce | `0x24`                  |
+| 2    | Request  | `0x28`                  |
+| 3    | Query    | `0x2C`                  |
+| 4–7  | Reserved |                         |
 
 A receiver MUST drop a message whose version it doesn't implement, and MUST drop a message whose type it doesn't know.
 
-Splitting the byte by nibbles keeps both numbers readable in a hex dump. It also leaves room for 15 versions and 16 types without spending a second byte on every packet.
+**Why so few bits:** only data packets are sent thousands of times, so only they need to be tight. Three bits leave room for seven versions, and versions should be rare. Three bits of type leave four types free, and if they ever run out, type 7 can become an escape to a second type byte. Every message starts the same way, so a receiver reads one byte and knows what it has.
 
 ### 5.3 Data
 
-_Settled, except the first byte (see 5.2)._
+_Proposed. It replaces the implemented format, which had a whole-byte version, the full SHA-256, a 4-byte length, a 2-byte block number and 196 bytes of data._
 
-A data message carries one row of one block of one file, along with everything a receiver needs to place it: the file's key, and the block number. It is exactly 255 bytes.
+A data message carries one row of one block of one file, along with everything a receiver needs to place it: which file, its length, and the block number. It is exactly 255 bytes, with 32 bytes of overhead.
 
 | Offset | Bytes | Field                                                                                                                 |
 | ------ | ----- | --------------------------------------------------------------------------------------------------------------------- |
-| 0      | 1     | Version and type (currently `0x01`; proposed `0x10`)                                                                  |
-| 1      | 32    | SHA-256 of the file                                                                                                   |
-| 33     | 4     | File length `L`                                                                                                       |
-| 37     | 2     | Block number `b`                                                                                                      |
-| 39     | 16    | Mask `M`, as one 128-bit integer. Bit `j` stands for piece `j` of block `b`, so piece 0 is the lowest bit of byte 54. |
-| 55     | 196   | Row data `D`                                                                                                          |
+| 0      | 4     | The header word, below                                                                                                |
+| 4      | 8     | ID: the first 8 bytes of the file's SHA-256                                                                           |
+| 12     | 16    | Mask `M`, as one 128-bit integer. Bit `j` stands for piece `j` of block `b`, so piece 0 is the lowest bit of byte 27. |
+| 28     | 223   | Row data `D`                                                                                                          |
 | 251    | 4     | CRC-32 of bytes 0..251                                                                                                |
+
+The header word is one 32-bit integer:
+
+| Bits  | Field                                                    |
+| ----- | -------------------------------------------------------- |
+| 31–29 | Version                                                  |
+| 28–26 | Type: 0                                                  |
+| 25–20 | Block number `b`, from 0 to 63                           |
+| 19–0  | `L − 1`, where `L` is the file length, from 1 to 1,048,576 |
+
+Storing `L − 1` fits every allowed length in exactly 20 bits, since a file is never empty. A receiver identifies the file by its ID and length together.
 
 A receiver MUST check a data message in this order, and MUST drop it at the first check it fails:
 
 1. The message is exactly 255 bytes.
 2. The CRC matches.
 3. The version and type are ones it implements.
-4. `L` is from 1 to 1,048,576.
-5. `b` is less than the number of blocks for `L`.
-6. `M` is not zero.
-7. `M` has no bit at or above the number of pieces in block `b`.
+4. `b` is less than the number of blocks for `L`.
+5. `M` is not zero.
+6. `M` has no bit at or above the number of pieces in block `b`.
 
-The CRC is checked before anything else in the message is trusted. A dropped message has the same effect as a lost one, so the protocol needs no error replies.
+Every value the length field can hold is a valid length, so it needs no check of its own. The CRC is checked before anything else in the message is trusted. A dropped message has the same effect as a lost one, so the protocol needs no error replies.
 
-The 59 bytes of overhead in every data packet are a lot for a 255-byte frame. Shrinking them is planned, which is part of why version 1 isn't final.
+**Why an 8-byte ID instead of the full hash:** it saves 24 bytes in every data packet. Two files can only be confused if their packets reach the same node while both are being rebuilt, and with 64 bits that's vanishingly unlikely: about 1 in 37 trillion among 1,000 files in flight at once, before the length makes it rarer still. If it does happen, the rebuilt file fails its hash check. Announces and requests carry the full hash, so a node can also notice two different hashes that share an ID. A deliberate match would take about 2^64 hashes, and an attacker has easier ways to spoil a transfer anyway (section 9).
+
+**Why not send a seed instead of the mask:** a seed would save 12 more bytes, and a node holding the original pieces could use one. But a relay mixes the rows it holds, and each of those is already a mix, so the mask it sends depends on what it holds, not just on a seed. Seeds would stop relays from sending what they hold.
 
 ### 5.4 Announce
 
@@ -185,12 +202,12 @@ An announce says "I hold these files." It's broadcast now and then (section 6.3)
 
 | Offset    | Bytes    | Field                                                                  |
 | --------- | -------- | ---------------------------------------------------------------------- |
-| 0         | 1        | Version and type: `0x11`                                               |
-| 1         | 1        | Count `n`, from 1 to 6                                                 |
-| 2         | 36 × `n` | `n` keys, each the SHA-256 (32 bytes) followed by the length (4 bytes) |
-| 2 + 36`n` | 4        | CRC-32 of all the bytes before it                                      |
+| 0         | 1        | Version and type: `0x24`                                               |
+| 1         | 1        | Count `n`, from 1 to 7                                                 |
+| 2         | 35 × `n` | `n` keys, each the SHA-256 (32 bytes) followed by the length `L` (3 bytes) |
+| 2 + 35`n` | 4        | CRC-32 of all the bytes before it                                      |
 
-An announce is `6 + 36n` bytes, from 42 to 222. A receiver MUST drop it if its size doesn't match its count, or if any length is outside 1 to 1,048,576.
+An announce is `6 + 35n` bytes, from 41 to 251. A receiver MUST drop it if its size doesn't match its count, or if any length is outside 1 to 1,048,576.
 
 ### 5.5 Request
 
@@ -200,13 +217,13 @@ A request says "I want this file, and these are the blocks I still need."
 
 | Offset | Bytes | Field                                                                                       |
 | ------ | ----- | ------------------------------------------------------------------------------------------- |
-| 0      | 1     | Version and type: `0x12`                                                                    |
+| 0      | 1     | Version and type: `0x28`                                                                    |
 | 1      | 32    | SHA-256 of the file                                                                         |
-| 33     | 4     | File length `L`                                                                             |
-| 37     | 6     | Needed blocks, as one 48-bit integer: bit `b` set means the requester still needs block `b` |
-| 43     | 4     | CRC-32 of bytes 0..43                                                                       |
+| 33     | 3     | File length `L`                                                                             |
+| 36     | 5     | Needed blocks, as one 40-bit integer: bit `b` set means the requester still needs block `b` |
+| 41     | 4     | CRC-32 of bytes 0..41                                                                       |
 
-A request is exactly 47 bytes. A receiver MUST drop it if `L` is out of range, if the needed blocks are zero, or if any bit is set at or above the number of blocks for `L`. Six bytes cover the 42 blocks of the largest file.
+A request is exactly 45 bytes. A receiver MUST drop it if `L` is out of range, if the needed blocks are zero, or if any bit is set at or above the number of blocks for `L`. Five bytes cover the 37 blocks of the largest file.
 
 **Why requests list blocks:** most of the extra packets in section 4.5 go to blocks a receiver has already finished. A sender that knows which blocks are still needed can skip the rest.
 
@@ -218,7 +235,7 @@ A query says "anyone, announce what you have." It has no fields.
 
 | Offset | Bytes | Field                    |
 | ------ | ----- | ------------------------ |
-| 0      | 1     | Version and type: `0x13` |
+| 0      | 1     | Version and type: `0x2C` |
 | 1      | 4     | CRC-32 of byte 0         |
 
 Announcements are deliberately rare (section 6.3), so without queries a node that has just joined could wait minutes to learn what's available.
@@ -241,7 +258,7 @@ _Settled._
 
 - Drop messages that fail any check in section 5.3.
 - Ignore messages the node sent itself. Some links echo a sender's own broadcasts back to it (section 7.1).
-- Use every valid data packet for a file the node wants, whoever sent it, whether or not the node asked for it.
+- A node MAY keep any valid data packet it hears, whoever sent it, whether or not anyone asked for it. Which files it keeps is local policy (section 6.5).
 - After rebuilding, verify the file (section 4.4).
 
 ### 6.3 Announcing
@@ -258,7 +275,9 @@ A node announces the files it holds completely. Announcements follow the [Trickl
 
 When several files are due at about the same time, the node puts up to six of them in one announce.
 
-The proposed defaults are `Imin` = 8 seconds, `Imax` = 10 minutes and `k` = 1. `Imax` SHOULD be configurable: a repeater on a busy channel might announce every 10 minutes, and one on an idle LAN much more often.
+The values are configurable, and their defaults belong to the transport (section 7), since a fast LAN and a slow radio channel need very different ones. Nodes MAY use different values and still work together: those with shorter timers just announce more than their share. Nodes on the same channel SHOULD use the same values.
+
+A node SHOULD send a query when it starts, so it hears what its neighbors hold within about `Imin`, rather than waiting up to `Imax`.
 
 ### 6.4 Requesting and streaming
 
@@ -266,13 +285,28 @@ _Proposed._
 
 Requests are _soft state_: they fade unless they're repeated. Nobody sends acknowledgements or "done" messages, so a lost message costs a few seconds and never leaves a node stuck.
 
-- **Requesting:** a node that wants a file sends a request for it every `R` seconds, listing the blocks it still needs, until it has rebuilt the file.
-- **Streaming:** a block of a file is _in demand_ until `H` seconds after the last request that listed it. A node that holds any rows of an in-demand block streams data packets for it. Its turns are shared among the in-demand files, then among the in-demand blocks of each file. When nothing is in demand, the node sends no data.
+- **Requesting:** a node that wants a file, usually because a client asked it for one (section 6.5), sends a request for it every `R` seconds, listing the blocks it still needs, until it has rebuilt the file.
+- **Streaming:** a block of a file is _in demand_ until `H` seconds after the last request that listed it. Any node that holds rows of an in-demand block MAY stream data packets for it, even if it doesn't hold the whole file. Its mixes are useful to a requester whose rows don't already cover them, and they keep a transfer going when the original sender has gone. On a fast link, every such node SHOULD stream. On a shared, slow channel see open question 1. Its turns are shared among the in-demand files, then among the in-demand blocks of each file. When nothing is in demand, the node sends no data.
 - **Relaying:** a node that wants a file and holds part of it does both: it requests the blocks it lacks and streams the blocks others need.
 
-The proposed defaults are `R` = 3 seconds and `H` = 10 seconds, so a stream survives two lost requests in a row. A requester SHOULD add a small random jitter to `R`, so requesters don't fall into step.
+Both are configurable, with defaults that belong to the transport (section 7). A requester uses its own `R` and a holder its own `H`, so the one rule nodes MUST share is `H` ≥ 3 × `R`. That way a stream survives two lost requests in a row, rather than stopping and restarting between requests. A requester SHOULD add a small random jitter to `R`, so requesters don't fall into step.
 
-A node SHOULD also limit how many files it rebuilds at once. A 1 MiB file in progress needs about 1.2 MB of memory.
+A node SHOULD also limit how many files it rebuilds at once. A 1 MiB file in progress needs about 1.2 MB of memory, which is more than a small board like a plain ESP32 has. Such a node can keep its rows in flash, or set a lower size limit (section 6.5).
+
+### 6.5 Local policy
+
+_Proposed._
+
+Three decisions belong to each node, not to the protocol. Nodes that decide them differently still work together:
+
+- **What to keep:** which files to capture from data packets it overhears, including ones it never requested. Capturing costs no airtime, since the packets are already there, but each file in progress costs memory.
+- **What to request:** which files to ask for. Requests are usually triggered by a client, such as a user's program asking the node for a hash. A node MAY request any file it hears announced.
+- **What to stream:** which in-demand blocks to send data for, within the rules of section 6.4.
+- **How big a file to take on:** a node SHOULD set a size limit for each link, and MAY ignore announces for files above it. Announces carry the length, so a node knows a file's size before asking for it.
+
+A transfer can take days. Packets from different days and different senders combine just as well, so a node on a slow or intermittent link can collect a file a little at a time. A node that does this SHOULD keep its rows across restarts.
+
+How a client talks to its node is not part of this protocol. A node will typically offer a local interface for requesting a file by its key and for listing the files it has heard announced. The node needs that list anyway, since it counts announces for Trickle (section 6.3).
 
 ## 7. Transports
 
@@ -286,12 +320,28 @@ _Settled for data. The numbers below are placeholders: neither is registered wit
 - Group `ff02::5d`, which is link-local: it reaches one hop and is never routed. Port `4656`. Implementations MUST let both be configured.
 - A node joins the group on one interface, and sends from that interface's link-local address.
 - Turn multicast loopback off. A node MUST also ignore datagrams from its own address, because some bridges echo multicast back out the port it came in on, Docker's among them.
+- Timer defaults: `Imin` = 8 s, `Imax` = 10 min, `k` = 1, `R` = 3 s, `H` = 10 s. These are first guesses, proposed rather than settled.
 
 ### 7.2 LoRa, packet radio and HF
 
 _Future._ One message per frame. These links are why messages are capped at 255 bytes, and why announcements are rare and control messages are short.
 
 On amateur radio bands, regulations generally forbid encrypting or otherwise obscuring a message's meaning. Spindrift's messages are plain and fully specified here, and that's intentional.
+
+### 7.3 What to expect on slow links
+
+_Informative._
+
+Transfers over radio are slow. These are estimates from the standard LoRa airtime formula, with 223-byte pieces and about 13% extra packets, on a channel used for nothing else:
+
+| LoRa setting                         | Per packet | 1 KB  | 25 KB   | 1 MiB  |
+| ------------------------------------ | ---------- | ----- | ------- | ------ |
+| SF7, 125 kHz (fastest, shortest range) | 0.4 s    | 2 s   | 1 min   | 36 min |
+| SF9, 125 kHz                         | 1.3 s      | 8 s   | 2.5 min | 2 h    |
+| SF11, 250 kHz                        | 2.1 s      | 13 s  | 4 min   | 3 h    |
+| SF12, 125 kHz (longest range)        | 9 s        | 54 s  | 18 min  | 13 h   |
+
+Where a duty-cycle limit applies, such as 1% on much of Europe's 868 MHz band, multiply by 100. Over radio, Spindrift suits small files, such as messages, records and directories, or larger ones collected slowly (section 6.5).
 
 ## 8. Directories
 
@@ -308,72 +358,70 @@ The directory format will be specified separately, as a layer on top of this one
 - **The CRC only stops noise.** Anyone can send a false data packet with a valid CRC. One false row spoils its block, and nodes that mix from that block can spread the damage. The SHA-256 check (section 4.4) catches it, but only at the end, and the remedy is to discard the whole file and start again. Signatures, planned for later, are the real defense.
 - **Requests make others send.** One request makes every holder stream, so a stream of forged requests could use up a channel's airtime. Limiting how much any one requester can trigger is left for later.
 - **Announcements can lie.** A node can claim to hold a file it doesn't. The cost is mostly wasted requests.
+- **Signatures will live in files, not packets.** _Future._ Files are named by their hashes, so signing a hash vouches for the file. A signature and its public key (96 bytes for Ed25519) are too big for every data packet, and don't need to be there. They'll travel as files, most likely in signed directories (section 8), so the transfer layer never has to know about them. Signatures don't solve false packets, though. A relay's mixes are new packets nobody signed, so the publisher's signature can't cover them. Checking the hash after rebuilding stays the defense. A signed list of short per-block hashes could later limit the damage to one block instead of the whole file.
 - **Nothing is confidential.** Every message is readable by anyone in range. That's deliberate, since amateur radio rules generally forbid encryption anyway (section 7.2).
 
 ## 10. Open questions
 
-1. **What a node wants:** everything it hears announced, up to a limit, or only an explicit list? "Everything" moves toward full sync, which is out of scope for now.
-2. **Who streams:** every node holding any rows of an in-demand block (as section 6.4 proposes), or only nodes holding the complete file?
-3. **Timer defaults:** `Imin`, `Imax`, `k`, `R` and `H` above are first guesses.
-4. **Smaller data packets:** the 59 bytes of per-packet overhead, mostly the 32-byte hash and the 16-byte mask, could be cut down, for example with a shorter transfer ID or a seed that generates the mask.
-5. **Request floods:** how far to go in limiting them before signatures arrive.
+1. **Airtime on shared channels:** on a slow channel such as LoRa, several nodes streaming the same block mostly cost airtime and collisions. "Stay quiet if you hear someone else streaming it" fails when the requester can't hear that other sender (the hidden-terminal problem). Only the requester knows whether it's progressing. One possible fix: a request also carries the requester's rank for each block it needs, so a holder that hears the same requester stuck at the same rank knows nobody it hears is helping, and starts streaming. That would change the request message. Decide once it can be tried on a real radio channel.
+2. **Request floods:** how far to go in limiting them before signatures arrive.
 
 ## 11. Constants
 
 | Name                      | Value                                  | Status            |
 | ------------------------- | -------------------------------------- | ----------------- |
-| Piece size                | 196 bytes                              | Settled           |
+| Piece size                | 223 bytes                              | Proposed          |
 | Pieces per block, at most | 128                                    | Settled           |
 | File length               | 1 to 1,048,576 bytes                   | Settled           |
-| Blocks per file, at most  | 42                                     | Settled           |
+| Blocks per file, at most  | 37                                     | Proposed          |
 | Data message size         | 255 bytes                              | Settled           |
-| Protocol version          | 1                                      | Proposed (4 bits) |
-| Message types             | 0 data, 1 announce, 2 request, 3 query | Proposed          |
-| Keys per announce         | 1 to 6                                 | Proposed          |
-| `Imin`, `Imax`, `k`       | 8 s, 10 min, 1                         | Proposed          |
-| `R`, `H`                  | 3 s, 10 s                              | Proposed          |
+| Data message overhead     | 32 bytes                               | Proposed          |
+| ID length                 | 8 bytes                                | Proposed          |
+| Protocol version          | 1                                      | Proposed (3 bits) |
+| Message types             | 0 data, 1 announce, 2 request, 3 query | Proposed (3 bits) |
+| Keys per announce         | 1 to 7                                 | Proposed          |
+| `H` relative to `R`       | `H` ≥ 3 × `R`                          | Proposed          |
+| Timer defaults            | per transport (section 7)              | Proposed          |
 | IPv6 group and port       | `ff02::5d`, 4656                       | Placeholder       |
 
 ## Appendix: test vectors
 
-_Settled._ The reference implementation checks itself against these in `spindrift-core/tests/protocol_vectors.rs`.
-
 ### CRC-32
 
-The CRC-32 of the ASCII bytes `123456789` is `0xCBF43926`.
+_Settled._ The CRC-32 of the ASCII bytes `123456789` is `0xCBF43926`.
 
 ### A data packet
 
-- **The file:** 400 bytes, where byte `i` is `i mod 251`. That's 3 pieces in 1 block. The third piece holds 8 bytes plus 188 bytes of padding.
-- **SHA-256:** `358dece80234759cc7cceb5771b653fc80b6c0374757c3d6d1511eef6e40742b`
-- **The packet:** block 0, mask `0b101`, so the row is piece 0 XOR piece 2. The first byte is `0x01`, the current implementation's version byte. Under section 5.2 it would be `0x10`, and the CRC would change with it.
+_Proposed, with the data format of section 5.3._ Until milestone 4 implements that format, `spindrift-core/tests/protocol_vectors.rs` still checks the implemented format.
+
+- **The file:** 500 bytes, where byte `i` is `i mod 251`. That's 3 pieces in 1 block. The third piece holds 54 bytes plus 169 bytes of padding.
+- **SHA-256:** `f6b8396506ad2ac31bfe6d73fa0155e090b62b4321043dafe308090296b28d84`
+- **The packet:** block 0, mask `0b101`, so the row is piece 0 XOR piece 2.
 
 ```
-0000  01 35 8d ec e8 02 34 75 9c c7 cc eb 57 71 b6 53
-0010  fc 80 b6 c0 37 47 57 c3 d6 d1 51 1e ef 6e 40 74
-0020  2b 00 00 01 90 00 00 00 00 00 00 00 00 00 00 00
-0030  00 00 00 00 00 00 05 8d 8f 8d 93 95 97 95 93 08
-0040  09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18
-0050  19 1a 1b 1c 1d 1e 1f 20 21 22 23 24 25 26 27 28
-0060  29 2a 2b 2c 2d 2e 2f 30 31 32 33 34 35 36 37 38
-0070  39 3a 3b 3c 3d 3e 3f 40 41 42 43 44 45 46 47 48
-0080  49 4a 4b 4c 4d 4e 4f 50 51 52 53 54 55 56 57 58
-0090  59 5a 5b 5c 5d 5e 5f 60 61 62 63 64 65 66 67 68
-00a0  69 6a 6b 6c 6d 6e 6f 70 71 72 73 74 75 76 77 78
-00b0  79 7a 7b 7c 7d 7e 7f 80 81 82 83 84 85 86 87 88
-00c0  89 8a 8b 8c 8d 8e 8f 90 91 92 93 94 95 96 97 98
-00d0  99 9a 9b 9c 9d 9e 9f a0 a1 a2 a3 a4 a5 a6 a7 a8
-00e0  a9 aa ab ac ad ae af b0 b1 b2 b3 b4 b5 b6 b7 b8
-00f0  b9 ba bb bc bd be bf c0 c1 c2 c3 2b 86 6e 04
+0000  20 00 01 f3 f6 b8 39 65 06 ad 2a c3 00 00 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 05 c3 c5 c7 c5
+0020  c3 cd cf cd c3 c5 c7 c5 c3 dd df dd c3 c5 c7 c5
+0030  c3 cd cf cd c3 c5 c7 c5 c3 fd ff fd c3 c5 c7 c5
+0040  c3 cd cf cd c3 c5 c7 c5 c3 dd df dd c3 c5 c7 c5
+0050  c3 cd 36 37 38 39 3a 3b 3c 3d 3e 3f 40 41 42 43
+0060  44 45 46 47 48 49 4a 4b 4c 4d 4e 4f 50 51 52 53
+0070  54 55 56 57 58 59 5a 5b 5c 5d 5e 5f 60 61 62 63
+0080  64 65 66 67 68 69 6a 6b 6c 6d 6e 6f 70 71 72 73
+0090  74 75 76 77 78 79 7a 7b 7c 7d 7e 7f 80 81 82 83
+00a0  84 85 86 87 88 89 8a 8b 8c 8d 8e 8f 90 91 92 93
+00b0  94 95 96 97 98 99 9a 9b 9c 9d 9e 9f a0 a1 a2 a3
+00c0  a4 a5 a6 a7 a8 a9 aa ab ac ad ae af b0 b1 b2 b3
+00d0  b4 b5 b6 b7 b8 b9 ba bb bc bd be bf c0 c1 c2 c3
+00e0  c4 c5 c6 c7 c8 c9 ca cb cc cd ce cf d0 d1 d2 d3
+00f0  d4 d5 d6 d7 d8 d9 da db dc dd de dc fd a7 40
 ```
 
 Reading it field by field:
 
-- `01` is the version.
-- `35 8d … 74 2b` is the SHA-256.
-- `00 00 01 90` is the length, 400.
-- `00 00` is block 0.
+- `20 00 01 f3` is the header word, `0x200001f3`: version 1 (bits 31–29 are `001`), type 0, block 0, and `L − 1` = 499.
+- `f6 b8 39 65 06 ad 2a c3` is the ID, the first 8 bytes of the SHA-256.
 - `00 … 00 05` is the mask, `0b101`.
-- `8d 8f 8d 93 95 97 95 93` is piece 0's first 8 bytes XORed with piece 2's 8 real bytes. Piece 2 holds bytes 392 to 399 of the file, which are `8d` to `94`.
-- `08 09 …` continues piece 0 unchanged, because piece 2 is zero padding from there on.
-- `2b 86 6e 04` is the CRC.
+- `c3 c5 c7 c5 …`, the first 54 bytes of the row, are piece 0's first 54 bytes XORed with piece 2's 54 real bytes. Piece 0 starts at `00`, and piece 2 holds bytes 446 to 499 of the file, which are `c3` to `f8`.
+- `36 37 …` continues piece 0 unchanged from its byte 54, because piece 2 is zero padding from there on.
+- `dc fd a7 40` is the CRC.
