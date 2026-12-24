@@ -249,7 +249,7 @@ _Settled._
 - **Send random mixes only.** Choose each row a node holds for the block independently, with probability 1/2, and XOR the chosen rows. Senders MUST NOT send a zero mask, and SHOULD NOT deliberately send plain pieces. When several senders send plain pieces they repeat each other, and receivers end up waiting on their last few gaps. A random mix may happen to name a single piece now and then, and that's fine.
 - **Take turns between blocks,** skipping blocks the node holds no rows for. Start at a randomly chosen block, so different senders don't move in step.
 - **Send as soon as you hold anything.** A node that has received even one useful row for a block can send mixes of that block. This matters most when a file crosses several hops, or when the original sender disappears.
-- **Pace sending.** A node sends at a configured rate, rather than as fast as the link allows.
+- **Pace sending.** A node sends at a configured rate, rather than as fast as the link allows. It MUST NOT send faster than that rate, or past any duty-cycle limit its link has, whatever it hears. This is also what bounds the damage from a flood of requests (section 9).
 - **Use real randomness.** Each node MUST seed its randomness independently, for example from the operating system. Two nodes with the same seed send the same packets, so the second one adds nothing.
 
 ### 6.2 Receiving data
@@ -290,6 +290,8 @@ Requests are _soft state_: they fade unless they're repeated. Nobody sends ackno
 - **Relaying:** a node that wants a file and holds part of it does both: it requests the blocks it lacks and streams the blocks others need.
 
 Both are configurable, with defaults that belong to the transport (section 7). A requester uses its own `R` and a holder its own `H`, so the one rule nodes MUST share is `H` ≥ 3 × `R`. That way a stream survives two lost requests in a row, rather than stopping and restarting between requests. A requester SHOULD add a small random jitter to `R`, so requesters don't fall into step.
+
+A node SHOULD limit how many files it streams at once, so that requests for many files get no more of its turns than one busy file does. Which files it serves is local policy (section 6.5).
 
 A node SHOULD also limit how many files it rebuilds at once. A 1 MiB file in progress needs about 1.2 MB of memory, which is more than a small board like a plain ESP32 has. Such a node can keep its rows in flash, or set a lower size limit (section 6.5).
 
@@ -356,7 +358,14 @@ The directory format will be specified separately, as a layer on top of this one
 ## 9. Security considerations
 
 - **The CRC only stops noise.** Anyone can send a false data packet with a valid CRC. One false row spoils its block, and nodes that mix from that block can spread the damage. The SHA-256 check (section 4.4) catches it, but only at the end, and the remedy is to discard the whole file and start again. Signatures, planned for later, are the real defense.
-- **Requests make others send.** One request makes every holder stream, so a stream of forged requests could use up a channel's airtime. Limiting how much any one requester can trigger is left for later.
+- **Requests make others send.** One small request makes every holder stream for `H` seconds, so a stream of forged requests could keep a channel busy. Nodes can't yet tell a real requester from a forger: requests carry no identity, and a link's source address, where there is one, can be faked. Until signatures arrive, the protocol limits the damage instead:
+  - A node never sends faster than its configured rate (section 6.1), so a flood can make nodes stream all the time, but never faster.
+  - A node limits how many files it streams at once (section 6.4), so requests for many files can't crowd out the rest.
+  - A stream stops `H` seconds after the last request, so keeping nodes busy costs the forger a steady stream of requests, not one message.
+
+  A query can't be used the same way: Trickle still limits each node to at most one announce per file every `Imin`, and suppression usually leaves only one node announcing.
+
+  _Future:_ a request could carry a signature from a known key, about 141 bytes in all, and nodes could serve trusted keys first. On amateur radio, stations must identify themselves anyway, so requests there will likely carry an identity regardless.
 - **Announcements can lie.** A node can claim to hold a file it doesn't. The cost is mostly wasted requests.
 - **Signatures will live in files, not packets.** _Future._ Files are named by their hashes, so signing a hash vouches for the file. A signature and its public key (96 bytes for Ed25519) are too big for every data packet, and don't need to be there. They'll travel as files, most likely in signed directories (section 8), so the transfer layer never has to know about them. Signatures don't solve false packets, though. A relay's mixes are new packets nobody signed, so the publisher's signature can't cover them. Checking the hash after rebuilding stays the defense. A signed list of short per-block hashes could later limit the damage to one block instead of the whole file.
 - **Nothing is confidential.** Every message is readable by anyone in range. That's deliberate, since amateur radio rules generally forbid encryption anyway (section 7.2).
@@ -364,7 +373,6 @@ The directory format will be specified separately, as a layer on top of this one
 ## 10. Open questions
 
 1. **Airtime on shared channels:** on a slow channel such as LoRa, several nodes streaming the same block mostly cost airtime and collisions. "Stay quiet if you hear someone else streaming it" fails when the requester can't hear that other sender (the hidden-terminal problem). Only the requester knows whether it's progressing. One possible fix: a request also carries the requester's rank for each block it needs, so a holder that hears the same requester stuck at the same rank knows nobody it hears is helping, and starts streaming. That would change the request message. Decide once it can be tried on a real radio channel.
-2. **Request floods:** how far to go in limiting them before signatures arrive.
 
 ## 11. Constants
 
