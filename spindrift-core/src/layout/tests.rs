@@ -118,7 +118,7 @@ mod a_one_piece_file {
     fn its_piece_is_a_full_piece() {
         let layout = layout_of(ONE_PIECE);
 
-        assert_eq!(layout.piece_bytes(0, 0), Some(0..196));
+        assert_eq!(layout.piece_bytes(0, 0), Some(0..223));
     }
 }
 
@@ -136,7 +136,7 @@ mod a_file_one_byte_over_one_piece {
     fn its_second_piece_holds_the_last_byte() {
         let layout = layout_of(ONE_PIECE_AND_ONE_BYTE);
 
-        assert_eq!(layout.piece_bytes(0, 1), Some(196..197));
+        assert_eq!(layout.piece_bytes(0, 1), Some(223..224));
     }
 }
 
@@ -161,7 +161,7 @@ mod a_one_block_file {
     fn its_last_piece_ends_at_the_length() {
         let layout = layout_of(ONE_BLOCK);
 
-        assert_eq!(layout.piece_bytes(0, 127), Some(24_892..25_088));
+        assert_eq!(layout.piece_bytes(0, 127), Some(28_321..28_544));
     }
 }
 
@@ -200,14 +200,14 @@ mod a_file_one_byte_over_one_block {
     fn its_second_block_starts_after_the_first_blocks_pieces() {
         let layout = layout_of(ONE_BLOCK_AND_ONE_BYTE);
 
-        assert_eq!(layout.piece_bytes(1, 0), Some(12_740..12_936));
+        assert_eq!(layout.piece_bytes(1, 0), Some(14_495..14_718));
     }
 
     #[test]
     fn its_last_piece_holds_the_last_byte() {
         let layout = layout_of(ONE_BLOCK_AND_ONE_BYTE);
 
-        assert_eq!(layout.piece_bytes(1, 63), Some(25_088..25_089));
+        assert_eq!(layout.piece_bytes(1, 63), Some(28_544..28_545));
     }
 
     #[test]
@@ -229,30 +229,30 @@ mod a_max_length_file {
     use super::*;
 
     #[test]
-    fn it_has_42_blocks() {
+    fn it_has_37_blocks() {
         let layout = layout_of(MAX_FILE_LENGTH);
 
-        assert_eq!(layout.blocks(), 42);
+        assert_eq!(layout.blocks(), 37);
     }
 
     #[test]
-    fn its_sixteenth_block_has_128_pieces() {
+    fn its_fourth_block_has_128_pieces() {
         let layout = layout_of(MAX_FILE_LENGTH);
 
-        assert_eq!(layout.pieces_in(15), Some(128));
+        assert_eq!(layout.pieces_in(3), Some(128));
     }
 
     #[test]
-    fn its_seventeenth_block_has_127_pieces() {
+    fn its_fifth_block_has_127_pieces() {
         let layout = layout_of(MAX_FILE_LENGTH);
 
-        assert_eq!(layout.pieces_in(16), Some(127));
+        assert_eq!(layout.pieces_in(4), Some(127));
     }
 
     #[test]
     fn its_last_piece_ends_at_the_length() {
         let layout = layout_of(MAX_FILE_LENGTH);
 
-        assert_eq!(layout.piece_bytes(41, 126), Some(1_048_404..1_048_576));
+        assert_eq!(layout.piece_bytes(36, 126), Some(1_048_546..1_048_576));
     }
 }

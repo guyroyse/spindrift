@@ -9,7 +9,8 @@ use std::{env, fs};
 
 use spindrift_core::block::Added;
 use spindrift_core::packet::Packet;
-use spindrift_core::transfer::{Key, Transfer};
+use spindrift_core::row::PIECE_SIZE;
+use spindrift_core::transfer::Transfer;
 
 struct Options {
     path: String,
@@ -51,20 +52,20 @@ fn main() -> ExitCode {
 }
 
 /// Sends packets until the receiver is complete. Each packet goes through the
-/// real wire format, and the receiver learns the transfer from the first
-/// packet it hears.
+/// real wire format. The receiver starts from the sender's key, as a node
+/// does once it has heard an announce.
 fn streamed(sender: &mut Transfer, loss_percent: u64, random: &mut Random) -> (Option<Transfer>, Counts) {
     let mut receiver: Option<Transfer> = None;
     let mut counts = Counts::default();
     while !receiver.as_ref().is_some_and(Transfer::is_complete) && counts.sent < PACKET_LIMIT {
-        let bytes = sender.next_packet(&mut || random.next_u128()).expect("the sender holds every piece").encode();
+        let bytes = sender.next_packet(u64::MAX, &mut || random.next_u128()).expect("the sender holds every piece").encode();
         counts.sent += 1;
         if random.next_u64() % 100 < loss_percent {
             counts.lost += 1;
             continue;
         }
         let packet = Packet::decode(&bytes).expect("our own packets decode");
-        let receiver = receiver.get_or_insert_with(|| Transfer::receiving(Key::of(&packet)).expect("a valid key"));
+        let receiver = receiver.get_or_insert_with(|| Transfer::receiving(sender.key()).expect("a valid key"));
         match receiver.receive(&packet) {
             Added::Useful => counts.useful += 1,
             Added::Redundant => counts.redundant += 1,
@@ -77,7 +78,7 @@ fn streamed(sender: &mut Transfer, loss_percent: u64, random: &mut Random) -> (O
 fn report(file: &[u8], sender: &Transfer, receiver: Option<Transfer>, counts: &Counts, options: &Options) -> ExitCode {
     let pieces = sender.pieces();
     let received = counts.useful + counts.redundant;
-    println!("file       {} ({} bytes, {} pieces of 196 bytes)", options.path, file.len(), pieces);
+    println!("file       {} ({} bytes, {} pieces of {} bytes)", options.path, file.len(), pieces, PIECE_SIZE);
     println!("seed       {}", options.seed);
     println!("sent       {} packets", counts.sent);
     println!("lost       {} ({}%)", counts.lost, percent(counts.lost, counts.sent));

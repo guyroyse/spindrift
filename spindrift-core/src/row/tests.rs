@@ -54,8 +54,8 @@ mod constants {
     use super::*;
 
     #[test]
-    fn piece_size_is_196_bytes() {
-        assert_eq!(PIECE_SIZE, 196);
+    fn piece_size_is_223_bytes() {
+        assert_eq!(PIECE_SIZE, 223);
     }
 
     #[test]

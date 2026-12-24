@@ -1,6 +1,6 @@
 use core::ops::BitXorAssign;
 
-pub const PIECE_SIZE: usize = 196;
+pub const PIECE_SIZE: usize = 223;
 pub const MAX_PIECES: usize = 128;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

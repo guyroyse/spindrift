@@ -15,7 +15,7 @@ The protocol is young, and parts of it are still being worked out. Every section
 
 Until version 1 is final, nothing here is a promise of compatibility.
 
-The data format in this document (223-byte pieces, a 32-byte header and the first byte of section 5.2) is proposed, and replaces the one implemented through milestone 3, which used 196-byte pieces and a 59-byte header. Sections that depend on it say so.
+The data format (223-byte pieces and a 32-byte header) is implemented and settled. It replaced the format implemented through milestone 3, which used 196-byte pieces and a 59-byte header.
 
 ## Contents
 
@@ -44,7 +44,7 @@ _Settled._
 
 ## 2. Terms
 
-_Settled, except the piece size, which is proposed._
+_Settled._
 
 - **File:** any sequence of 1 to 1,048,576 bytes (1 MiB). The protocol moves files without knowing what they contain.
 - **Key:** a file's SHA-256 hash together with its length in bytes. Two messages are about the same file exactly when their hashes and their lengths are both equal.
@@ -60,7 +60,7 @@ _Settled, except the piece size, which is proposed._
 
 ## 3. Layout: from file to pieces and blocks
 
-_Settled, except the piece size, which is proposed._
+_Settled._
 
 Every node derives the same layout from the file's length alone. That's why every data packet carries the length, and why a receiver can start from any packet.
 
@@ -132,7 +132,7 @@ The CRC detects accidental damage only. It's no defense against someone delibera
 
 ### 5.2 The first byte: version and type
 
-_Proposed. The current implementation writes `0x01`, a whole-byte version, and has only data packets._
+_Settled for data messages. Proposed for the other types, which aren't implemented yet._
 
 The top 6 bits of every message's first byte hold two numbers:
 
@@ -156,7 +156,7 @@ A receiver MUST drop a message whose version it doesn't implement, and MUST drop
 
 ### 5.3 Data
 
-_Proposed. It replaces the implemented format, which had a whole-byte version, the full SHA-256, a 4-byte length, a 2-byte block number and 196 bytes of data._
+_Settled._
 
 A data message carries one row of one block of one file, along with everything a receiver needs to place it: which file, its length, and the block number. It is exactly 255 bytes, with 32 bytes of overhead.
 
@@ -378,14 +378,14 @@ The directory format will be specified separately, as a layer on top of this one
 
 | Name                      | Value                                  | Status            |
 | ------------------------- | -------------------------------------- | ----------------- |
-| Piece size                | 223 bytes                              | Proposed          |
+| Piece size                | 223 bytes                              | Settled           |
 | Pieces per block, at most | 128                                    | Settled           |
 | File length               | 1 to 1,048,576 bytes                   | Settled           |
-| Blocks per file, at most  | 37                                     | Proposed          |
+| Blocks per file, at most  | 37                                     | Settled           |
 | Data message size         | 255 bytes                              | Settled           |
-| Data message overhead     | 32 bytes                               | Proposed          |
-| ID length                 | 8 bytes                                | Proposed          |
-| Protocol version          | 1                                      | Proposed (3 bits) |
+| Data message overhead     | 32 bytes                               | Settled           |
+| ID length                 | 8 bytes                                | Settled           |
+| Protocol version          | 1                                      | Settled (3 bits)  |
 | Message types             | 0 data, 1 announce, 2 request, 3 query | Proposed (3 bits) |
 | Keys per announce         | 1 to 7                                 | Proposed          |
 | `H` relative to `R`       | `H` ≥ 3 × `R`                          | Proposed          |
@@ -400,7 +400,7 @@ _Settled._ The CRC-32 of the ASCII bytes `123456789` is `0xCBF43926`.
 
 ### A data packet
 
-_Proposed, with the data format of section 5.3._ Until milestone 4 implements that format, `spindrift-core/tests/protocol_vectors.rs` still checks the implemented format.
+_Settled._ The reference implementation checks itself against this in `spindrift-core/tests/protocol_vectors.rs`.
 
 - **The file:** 500 bytes, where byte `i` is `i mod 251`. That's 3 pieces in 1 block. The third piece holds 54 bytes plus 169 bytes of padding.
 - **SHA-256:** `f6b8396506ad2ac31bfe6d73fa0155e090b62b4321043dafe308090296b28d84`

@@ -28,8 +28,8 @@ pub struct Transfer {
 }
 
 impl Key {
-    pub fn of(packet: &Packet) -> Key {
-        Key { hash: packet.hash, length: packet.layout.length() }
+    pub fn id(&self) -> [u8; 8] {
+        self.hash[..8].try_into().expect("a hash is longer than an id")
     }
 }
 
@@ -62,8 +62,16 @@ impl Transfer {
         self.blocks.iter().all(Block::is_complete)
     }
 
+    pub fn needed_blocks(&self) -> u64 {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| !block.is_complete())
+            .fold(0, |needed, (index, _)| needed | (1 << index))
+    }
+
     pub fn receive(&mut self, packet: &Packet) -> Added {
-        if Key::of(packet) != self.key() {
+        if !self.belongs_here(packet) {
             return Added::OutOfRange;
         }
         match self.blocks.get_mut(packet.block) {
@@ -72,12 +80,16 @@ impl Transfer {
         }
     }
 
-    pub fn next_packet(&mut self, random: &mut impl FnMut() -> u128) -> Option<Packet> {
+    pub fn next_packet(
+        &mut self,
+        wanted: u64,
+        random: &mut impl FnMut() -> u128,
+    ) -> Option<Packet> {
         let turn = self.next_turn.unwrap_or_else(|| self.block_chosen_by(random()));
-        let block = self.first_holding_rows_from(turn)?;
+        let block = self.first_sendable_from(turn, wanted)?;
         self.next_turn = Some(block + 1);
         let row = self.mix(block, random())?;
-        Some(Packet { hash: self.hash, layout: self.layout, block, row })
+        Some(Packet { id: self.key().id(), layout: self.layout, block, row })
     }
 
     pub fn rebuild(&self) -> Result<Vec<u8>, NotRebuilt> {
@@ -99,6 +111,11 @@ impl Transfer {
         Transfer { hash, layout, blocks, next_turn: None }
     }
 
+    fn belongs_here(&self, packet: &Packet) -> bool {
+        let key = self.key();
+        packet.id == key.id() && packet.layout.length() == key.length
+    }
+
     fn hold_every_piece_of(&mut self, file: &[u8]) {
         for (index, block) in self.blocks.iter_mut().enumerate() {
             for piece in 0..block.pieces() {
@@ -114,10 +131,10 @@ impl Transfer {
     }
 
     /// Wraps past the last block, so a turn may start one past the end.
-    fn first_holding_rows_from(&self, start: usize) -> Option<usize> {
+    fn first_sendable_from(&self, start: usize, wanted: u64) -> Option<usize> {
         (0..self.blocks.len())
             .map(|offset| (start + offset) % self.blocks.len())
-            .find(|&block| self.blocks[block].rank() > 0)
+            .find(|&block| wanted & (1 << block) != 0 && self.blocks[block].rank() > 0)
     }
 
     /// A choice that names only rows the block lacks mixes nothing, so it

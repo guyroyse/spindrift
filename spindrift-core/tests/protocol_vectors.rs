@@ -5,21 +5,22 @@
 use spindrift_core::layout::Layout;
 use spindrift_core::packet::Packet;
 use spindrift_core::row::Row;
+use spindrift_core::transfer::Key;
 
-const A_FILE_LENGTH: usize = 400;
+const A_FILE_LENGTH: usize = 500;
 
-const ITS_SHA_256: &str = "358dece80234759cc7cceb5771b653fc80b6c0374757c3d6d1511eef6e40742b";
+const ITS_SHA_256: &str = "f6b8396506ad2ac31bfe6d73fa0155e090b62b4321043dafe308090296b28d84";
 
 /// Data packet for block 0 with mask 0b101: piece 0 XOR piece 2.
 const ITS_PACKET: &str = "\
-    01358dece80234759cc7cceb5771b653fc80b6c0374757c3d6d1511eef6e4074\
-    2b000001900000000000000000000000000000000000058d8f8d939597959308\
-    090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728\
-    292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748\
-    494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768\
-    696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788\
-    898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8\
-    a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c32b866e04";
+    200001f3f6b8396506ad2ac300000000000000000000000000000005c3c5c7c5\
+    c3cdcfcdc3c5c7c5c3dddfddc3c5c7c5c3cdcfcdc3c5c7c5c3fdfffdc3c5c7c5\
+    c3cdcfcdc3c5c7c5c3dddfddc3c5c7c5c3cd363738393a3b3c3d3e3f40414243\
+    4445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60616263\
+    6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283\
+    8485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3\
+    a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3\
+    c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedcfda740";
 
 mod the_data_packet_vector {
     use super::*;
@@ -37,11 +38,12 @@ mod the_data_packet_vector {
 
 fn the_packet() -> Packet {
     let file = a_file();
-    let mut row = Row::plain(0, &file[0..196]);
-    row ^= &Row::plain(2, &file[392..400]);
+    let mut row = Row::plain(0, &file[0..223]);
+    row ^= &Row::plain(2, &file[446..500]);
     let hash = bytes_of(ITS_SHA_256).try_into().expect("32 bytes");
+    let id = Key { hash, length: A_FILE_LENGTH }.id();
     let layout = Layout::for_length(A_FILE_LENGTH).expect("a valid length");
-    Packet { hash, layout, block: 0, row }
+    Packet { id, layout, block: 0, row }
 }
 
 /// Byte i of the file is i mod 251.

@@ -5,4 +5,20 @@ exclude_re = [
     # mutants hang instead of failing. A hang is a change in behavior, but the
     # tool can only report it as a timeout.
     "replace lowest_bit -> usize with [01]$",
+    # The data packet's header word packs version, type, block and length into
+    # bits that never overlap, so | and ^ give the same word for every packet
+    # encode is defined for. The data type is 0, so its term is 0 whichever way
+    # it's shifted or combined. Those two mutants are in a constant, which
+    # cargo-mutants names only by line and column: if the line moves, update
+    # this entry (the check fails loudly until then).
+    "replace \\| with \\^ in Packet::header$",
+    # needed_blocks folds in one bit per incomplete block, each a different
+    # bit, so | and ^ give the same bitmap.
+    "replace \\| with \\^ in Transfer::needed_blocks$",
+    # Demand builds a bitmap by folding in each in-demand block's bit. Every
+    # step adds a different bit, never one already set, so | and ^ give the
+    # same result for every input.
+    "replace \\| with \\^ in Wanted::blocks_at",
+    "packet\\.rs:24:60: replace \\| with \\^$",
+    "packet\\.rs:24:72: replace << with >>$",
 ]

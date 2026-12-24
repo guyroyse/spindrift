@@ -1,13 +1,14 @@
 //! Whole transfers through the public API: a sender's packets are encoded,
-//! damaged on the way, decoded, and fed to receivers that learn the transfer
-//! from the first packet they hear.
+//! damaged on the way, decoded, and fed to receivers that know the file's key,
+//! as a node does once it has heard an announce.
 
 use spindrift_core::block::Added;
 use spindrift_core::packet::{PACKET_SIZE, Packet, Rejected};
+use spindrift_core::row::{MAX_PIECES, PIECE_SIZE};
 use spindrift_core::transfer::{Key, NotRebuilt, Transfer};
 
 const ONE_PIECE: usize = 100;
-const ONE_BLOCK: usize = 128 * 196;
+const ONE_BLOCK: usize = MAX_PIECES * PIECE_SIZE;
 const ONE_BYTE_OVER_ONE_BLOCK: usize = ONE_BLOCK + 1;
 const SEVERAL_BLOCKS: usize = 250_000;
 const MAX_LENGTH: usize = 1 << 20;
@@ -15,6 +16,8 @@ const MAX_LENGTH: usize = 1 << 20;
 const NO_LOSS: Link = Link { loss_percent: 0, duplicate_percent: 0, damage_percent: 0 };
 const A_LOSSY_LINK: Link = Link { loss_percent: 50, duplicate_percent: 20, damage_percent: 0 };
 const A_NOISY_LINK: Link = Link { loss_percent: 0, duplicate_percent: 0, damage_percent: 25 };
+
+const EVERY_BLOCK: u64 = u64::MAX;
 
 const A_SEED: u64 = 0x5EED_E2E0_0001;
 const ANOTHER_SEED: u64 = 0x5EED_E2E0_0002;
@@ -175,7 +178,8 @@ fn streamed_over(link: Link, length: usize) -> Streamed {
 
 /// Sends batches of packets over the link until `done` says the receiver has
 /// what it needs. Within a batch, packets are lost, duplicated, damaged and
-/// shuffled. The receiver is made from the first packet it decodes.
+/// shuffled. The receiver is made from the sender's key when the first packet
+/// decodes.
 fn stream(
     sender: &mut Transfer,
     receiver: &mut Option<Transfer>,
@@ -188,7 +192,7 @@ fn stream(
     while !receiver.as_ref().is_some_and(&done) {
         assert!(sent < PACKET_LIMIT, "the receiver never finished");
         for bytes in carried(link, batch_from(sender, random), random, tally) {
-            deliver(&bytes, receiver, tally);
+            deliver(&bytes, sender.key(), receiver, tally);
         }
         sent += BATCH;
     }
@@ -196,7 +200,7 @@ fn stream(
 
 fn batch_from(sender: &mut Transfer, random: &mut Random) -> Vec<[u8; PACKET_SIZE]> {
     (0..BATCH)
-        .map(|_| sender.next_packet(&mut || random.next_u128()).expect("the sender holds rows").encode())
+        .map(|_| sender.next_packet(EVERY_BLOCK, &mut || random.next_u128()).expect("the sender holds rows").encode())
         .collect()
 }
 
@@ -225,11 +229,11 @@ fn carried(
     carried
 }
 
-/// Hands a packet to the receiver, making the receiver from it if this is
-/// the first packet it hears.
-fn deliver(bytes: &[u8], receiver: &mut Option<Transfer>, tally: &mut Tally) {
+/// Hands a packet to the receiver, making the receiver for the key if this is
+/// the first packet it decodes.
+fn deliver(bytes: &[u8], key: Key, receiver: &mut Option<Transfer>, tally: &mut Tally) {
     if let Some(packet) = decoded(bytes, tally) {
-        let receiver = receiver.get_or_insert_with(|| Transfer::receiving(Key::of(&packet)).expect("a valid key"));
+        let receiver = receiver.get_or_insert_with(|| Transfer::receiving(key).expect("a valid key"));
         count(receiver.receive(&packet), tally);
     }
 }
@@ -258,11 +262,11 @@ fn count(added: Added, tally: &mut Tally) {
 fn streamed_after_a_forgery(length: usize) -> Transfer {
     let mut sender = a_sender(length);
     let mut random = Random::seeded(A_SEED);
-    let mut forged = sender.next_packet(&mut || random.next_u128()).expect("the sender holds rows");
+    let mut forged = sender.next_packet(EVERY_BLOCK, &mut || random.next_u128()).expect("the sender holds rows");
     forged.row.data[0] ^= 0xFF;
     let mut receiver = None;
     let mut tally = Tally::default();
-    deliver(&forged.encode(), &mut receiver, &mut tally);
+    deliver(&forged.encode(), sender.key(), &mut receiver, &mut tally);
     stream(&mut sender, &mut receiver, NO_LOSS, &mut random, &mut tally, |receiver| receiver.is_complete());
     receiver.expect("the receiver heard the forgery")
 }
@@ -296,7 +300,7 @@ fn receivers_that_heard_the_same_packets(length: usize) -> (Transfer, Transfer) 
 /// Streams until the receiver holds about two thirds of the pieces, then the
 /// sender goes away.
 fn heard_most_of(sender: &mut Transfer, random: &mut Random, length: usize) -> Transfer {
-    let enough = length.div_ceil(196) * 2 / 3;
+    let enough = length.div_ceil(PIECE_SIZE) * 2 / 3;
     let mut receiver = None;
     let mut tally = Tally::default();
     stream(sender, &mut receiver, A_LOSSY_LINK, random, &mut tally, |receiver| receiver.rank() >= enough);
